@@ -56,12 +56,12 @@ class DownloadDatasetTests(unittest.TestCase):
                 ]
             )
             spec = {"name": "Test source", "kind": "json", "url": "https://example.org/api"}
-            with patch("download_dataset.http_records", return_value=records):
+            with patch("data_engine.collectors.dataset_loader.http_records", return_value=records):
                 first_added = download_dataset.collect(
                     "test", spec, output, 0, "train", 1, 0, 0, 1, {}, None
                 )
             with patch(
-                "download_dataset.http_records",
+                "data_engine.collectors.dataset_loader.http_records",
                 return_value=iter([{"text": "A sample story."}]),
             ):
                 second_added = download_dataset.collect(

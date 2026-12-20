@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from data_engine.readers.base_reader import BaseReader, parse_payload
-from data_engine.readers.dataset_reader import DatasetReader
-from data_engine.readers.file_reader import FileReader
+from data_engine.readers.dataset_reader import DatasetReader as _DatasetReader
+from data_engine.readers.file_reader import FileReader as _FileReader
 from data_engine.readers.format_detector import FormatDetector
 from data_engine.readers.metadata_extractor import extract_metadata
 from data_engine.readers.parsers.html_reader import HtmlParser
@@ -18,6 +18,31 @@ from data_engine.readers.validator import validate_document
 
 
 text_from_record = extract_text
+
+
+class FileReader:
+    @staticmethod
+    def read(path: Path, source: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
+        return _FileReader().read_file(path, source)
+
+    @staticmethod
+    def read_payload(
+        payload: bytes,
+        filename: str = "",
+        content_type: str = "",
+        source: dict[str, Any] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        return _FileReader().read_bytes(payload, filename, content_type, source)
+
+class DatasetReader:
+    @staticmethod
+    def read(
+        dataset_id: str,
+        split: str = "train",
+        limit: int = 0,
+        source: dict[str, Any] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        return _DatasetReader().read(dataset_id, split, limit, source)
 
 
 class TextExtractor:
@@ -41,7 +66,7 @@ class DataReader:
 
     @staticmethod
     def read_file(path: Path, source: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
-        return FileReader().read_file(path, source)
+        return _FileReader().read_file(path, source)
 
     @staticmethod
     def read_payload(
@@ -50,7 +75,7 @@ class DataReader:
         content_type: str = "",
         source: dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        return FileReader().read_bytes(payload, filename, content_type, source)
+        return _FileReader().read_bytes(payload, filename, content_type, source)
 
     @staticmethod
     def read_huggingface(
@@ -59,4 +84,4 @@ class DataReader:
         limit: int = 0,
         source: dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        return DatasetReader().read(dataset_id, split, limit, source)
+        return _DatasetReader().read(dataset_id, split, limit, source)

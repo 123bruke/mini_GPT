@@ -35,8 +35,11 @@ class RawStorage:
 
     def add_many(self, documents: Iterable[dict[str, Any]]) -> int:
         added = sum(self.add(document) for document in documents)
-        self.connection.commit()
+        self.commit()
         return added
+
+    def commit(self) -> None:
+        self.connection.commit()
 
     def export_jsonl(self) -> None:
         temporary_path: str | None = None

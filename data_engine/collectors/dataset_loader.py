@@ -178,6 +178,7 @@ def collect(
                     break
                 if storage.add(document):
                     added += 1
+            storage.commit()
             storage.export_jsonl()
         except Exception:
             LOGGER.exception("Collection failed for %s", source_id)
