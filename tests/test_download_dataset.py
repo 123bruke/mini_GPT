@@ -1,3 +1,4 @@
+import gzip
 import json
 from pathlib import Path
 import tempfile
@@ -22,6 +23,28 @@ class DownloadDatasetTests(unittest.TestCase):
 
         self.assertEqual(len(records), 2)
         self.assertEqual(download_dataset.text_from_record(records[0]), "A study Text from the abstract.")
+
+    def test_extracts_archived_wet_text_and_structured_open_data(self):
+        wet_record = (
+            b"WARC/1.0\r\nWARC-Type: conversion\r\nContent-Type: text/plain\r\n\r\n"
+            b"Archived public text.\r\n\r\n"
+        )
+        archived = list(
+            download_dataset.parse_payload(
+                gzip.compress(wet_record),
+                "application/warc+gzip",
+                "https://data.commoncrawl.org/example.wet.gz",
+            )
+        )
+        world_bank_record = {
+            "country": {"value": "Ethiopia"},
+            "indicator": {"value": "Population"},
+            "date": "2024",
+            "value": 100,
+        }
+
+        self.assertEqual(archived[0]["text"], "Archived public text.")
+        self.assertIn("Ethiopia", download_dataset.text_from_record(world_bank_record))
 
     def test_collection_persists_records_and_deduplicates_across_runs(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -39,6 +39,7 @@ incremental saving. API-specific search terms can be passed as repeated
 ```powershell
 python download_dataset.py --source semantic-scholar --param query=transformers --pages 2
 python download_dataset.py --source guardian --param q=climate --pages 2
+python download_dataset.py --source common-crawl --param index=CC-MAIN-2025-30 --param url=example.org/* --pages 2
 ```
 
 Set `GUARDIAN_API_KEY` before using the Guardian API. For a source not in the

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import hashlib
 import html
 from html.parser import HTMLParser
@@ -93,7 +94,7 @@ BUILTIN_SOURCES: dict[str, dict[str, Any]] = {
         "kind": "json",
         "url": "https://archive.org/advancedsearch.php",
     },
-    "common-crawl": {"name": "Common Crawl", "kind": "json", "url": "https://index.commoncrawl.org/"},
+    "common-crawl": {"name": "Common Crawl", "kind": "commoncrawl", "url": "https://index.commoncrawl.org/"},
     "bbc-news": {"name": "BBC News RSS", "kind": "rss", "url": "https://feeds.bbci.co.uk/news/rss.xml"},
     "guardian": {
         "name": "The Guardian Open Platform",
@@ -172,7 +173,7 @@ def records_from_json(value: Any) -> Iterator[dict[str, Any]]:
         for item in value:
             yield from records_from_json(item)
     elif isinstance(value, dict):
-        for key in ("results", "items", "data", "works", "articles"):
+        for key in ("results", "items", "data", "works", "articles", "docs"):
             items = value.get(key)
             if isinstance(items, list):
                 for item in items:
@@ -202,6 +203,24 @@ def text_from_record(record: dict[str, Any]) -> str:
                 words.extend((position, word) for position in positions if isinstance(position, int))
         if words:
             parts.append(" ".join(word for _, word in sorted(words)))
+    if not parts:
+        ignored_keys = {"id", "url", "links", "license", "source", "doi"}
+
+        def scalar_values(value: Any, key: str = "") -> Iterator[str]:
+            if key.lower() in ignored_keys:
+                return
+            if isinstance(value, dict):
+                for child_key, child in value.items():
+                    yield from scalar_values(child, str(child_key))
+            elif isinstance(value, list):
+                for child in value:
+                    yield from scalar_values(child, key)
+            elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                text = normalize_text(str(value))
+                if text and not text.startswith(("http://", "https://")):
+                    yield text
+
+        parts.extend(scalar_values(record))
     return normalize_text(" ".join(parts))
 
 
@@ -240,20 +259,28 @@ def parse_payload(payload: bytes, content_type: str, url: str) -> Iterator[dict[
                 yield record
         return
 
-    if path.endswith(".warc.gz") or path.endswith(".wet.gz") or media_type in {
+    if path.endswith((".warc.gz", ".wet.gz", ".warc", ".wet")) or media_type in {
         "application/warc",
         "application/warc+gzip",
     }:
-        import gzip
-
         decoded_bytes = gzip.decompress(payload) if path.endswith((".warc.gz", ".wet.gz")) else payload
         decoded = decoded_bytes.decode("utf-8", errors="replace")
         for block in re.split(r"(?=WARC/1\.0)", decoded):
-            if "WARC-Type: conversion" in block or path.endswith(".wet.gz"):
-                body = re.split(r"\r?\n\r?\n", block, maxsplit=1)[-1]
+            is_conversion = "WARC-Type: conversion" in block
+            is_response = "WARC-Type: response" in block
+            if not (is_conversion or is_response or path.endswith((".wet.gz", ".wet"))):
+                continue
+            body = re.split(r"\r?\n\r?\n", block, maxsplit=1)[-1]
+            if is_response:
+                body = re.split(r"\r?\n\r?\n", body, maxsplit=1)[-1]
+            if is_response and "html" in block.lower():
+                parser = PageParser()
+                parser.feed(body)
+                text = normalize_text(" ".join(parser.parts))
+            else:
                 text = normalize_text(body)
-                if text:
-                    yield {"text": text, "url": url}
+            if text:
+                yield {"text": text, "url": url}
         return
 
     text_payload = payload.decode("utf-8-sig", errors="replace")
@@ -425,6 +452,39 @@ def http_records(
             if not isinstance(continuation, dict):
                 return
             query.update({str(key): str(value) for key, value in continuation.items()})
+        return
+
+    if kind == "commoncrawl":
+        index_name = params.pop("index", None)
+        if index_name:
+            index_url = urljoin(url.rstrip("/") + "/", f"{index_name}-index")
+        elif urlparse(url).path.rstrip("/").endswith("-index"):
+            index_url = url
+        else:
+            raise ValueError("Common Crawl needs --param index=CC-MAIN-... or a direct index URL.")
+        if not params.get("url"):
+            raise ValueError("Common Crawl needs --param url=example.org/* to search its index.")
+        query = {**params, "output": "json"}
+        index_body, _, _ = client.get(add_query_params(index_url, query), headers)
+        matches = 0
+        for line in index_body.decode("utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            match = json.loads(line)
+            filename = match.get("filename")
+            offset = int(match.get("offset", -1))
+            length = int(match.get("length", 0))
+            if not isinstance(filename, str) or offset < 0 or length <= 0:
+                continue
+            archive_url = urljoin("https://data.commoncrawl.org/", filename.lstrip("/"))
+            archive_body, content_type, final_url = client.get(
+                archive_url,
+                {"Range": f"bytes={offset}-{offset + length - 1}"},
+            )
+            yield from parse_payload(archive_body, content_type or "application/warc+gzip", final_url)
+            matches += 1
+            if matches >= pages:
+                return
         return
 
     if kind == "graphql":
@@ -684,7 +744,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list-sources", action="store_true", help="Print built-in and custom source ids.")
     parser.add_argument("--catalog", type=Path, default=Path(__file__).with_name("sources.json"))
     parser.add_argument("--url", help="Override the source URL for a custom public HTTP(S) source.")
-    parser.add_argument("--kind", choices=("huggingface", "json", "rss", "atom", "mediawiki", "html", "sitemap", "file", "graphql"))
+    parser.add_argument(
+        "--kind",
+        choices=("huggingface", "json", "rss", "atom", "mediawiki", "html", "sitemap", "file", "graphql", "commoncrawl"),
+    )
     parser.add_argument("--dataset", help="Hugging Face dataset id when using --kind huggingface.")
     parser.add_argument("--license", default=None, help="Record a verified license; unknown stays unknown.")
     parser.add_argument("--output", type=Path, default=Path("data/processed/train.jsonl"))
