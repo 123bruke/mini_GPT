@@ -10,6 +10,8 @@ import zipfile
 
 import data_reader
 import download_dataset
+from data_engine.collectors.api_collector import collect_api_records
+from data_engine.collectors.web_crawler import crawl_site
 
 
 class DataReaderTests(unittest.TestCase):
@@ -160,6 +162,48 @@ class DataReaderTests(unittest.TestCase):
         self.assertEqual(document["source"]["id"], "sample")
         self.assertEqual(document["author"], "Writer")
         self.assertTrue(document["source"]["collected_at"])
+
+    def test_api_pagination_and_robots_aware_site_crawl(self):
+        class FakeApiClient:
+            def get(self, url, _headers=None):
+                from urllib.parse import parse_qs, urlparse
+
+                page = parse_qs(urlparse(url).query).get("page", ["1"])[0]
+                payload = json.dumps(
+                    {"results": [{"title": f"Page {page}", "abstract": "API text."}]}
+                ).encode("utf-8")
+                return payload, "application/json", url
+
+        api_records = list(
+            collect_api_records(
+                {
+                    "kind": "json",
+                    "url": "https://api.example.test/search",
+                    "page_parameter": "page",
+                },
+                FakeApiClient(),
+                pages=2,
+            )
+        )
+
+        class FakeWebClient:
+            def get(self, url, _headers=None):
+                if url.endswith("/robots.txt"):
+                    return b"User-agent: *\nAllow: /\n", "text/plain", url
+                if url.endswith("/article"):
+                    payload = b"<html><head><title>Article</title></head><body>Article body.</body></html>"
+                else:
+                    payload = b'<html><body>Index body.<a href="/article">article</a></body></html>'
+                return payload, "text/html", url
+
+        web_records = list(
+            crawl_site("https://site.example.test/", FakeWebClient(), pages=2)
+        )
+
+        self.assertEqual(len(api_records), 2)
+        self.assertEqual(api_records[1]["title"], "Page 2")
+        self.assertEqual(len(web_records), 2)
+        self.assertEqual(web_records[1]["title"], "Article")
 
     def test_local_file_collection_and_training_reader_share_validated_schema(self):
         with tempfile.TemporaryDirectory() as directory:

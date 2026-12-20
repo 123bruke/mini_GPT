@@ -27,3 +27,20 @@ def load_training_data(path: Path) -> Iterator[dict[str, Any]]:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+__all__ = [
+    "BUILTIN_SOURCES",
+    "RawStorage",
+    "collect",
+    "content_hash",
+    "http_records",
+    "load_catalog",
+    "load_texts",
+    "load_training_data",
+    "main",
+    "parse_params",
+    "parse_payload",
+    "records_from_json",
+    "text_from_record",
+]

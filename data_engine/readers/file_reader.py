@@ -10,7 +10,7 @@ from typing import Any, Iterator
 from .base_reader import BaseReader
 from .parsers.parquet_reader import read_parquet_file
 from .schema_normalizer import normalize_document
-from .text_extractor import extract_text, normalize_text
+from .text_extractor import extract_text
 from .validator import validate_document
 
 

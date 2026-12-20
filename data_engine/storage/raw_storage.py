@@ -67,7 +67,7 @@ class RawStorage:
     def __enter__(self) -> RawStorage:
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
+    def __exit__(self, exc_type, _exc_value, _traceback) -> None:
         if exc_type is None:
             self.connection.commit()
         else:

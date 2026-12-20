@@ -10,8 +10,8 @@ from urllib.parse import urlparse
 from .format_detector import FormatDetector
 from .parsers.csv_reader import read_csv
 from .parsers.docx_reader import read_docx
-from .parsers.html_reader import HtmlParser, parse_html
-from .parsers.json_reader import read_json, records_from_json
+from .parsers.html_reader import parse_html
+from .parsers.json_reader import read_json
 from .parsers.parquet_reader import read_parquet_bytes
 from .parsers.pdf_reader import read_pdf
 from .parsers.text_reader import read_text
