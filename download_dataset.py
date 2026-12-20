@@ -422,6 +422,7 @@ def collect(
     graphql_query: str | None,
 ) -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
+    spec.setdefault("id", source_id)
     state_path = output.with_suffix(output.suffix + ".sqlite3")
     connection = sqlite3.connect(state_path)
     connection.execute(
@@ -566,7 +567,8 @@ def parse_params(values: list[str]) -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", default="tiny-stories", help="Source id; use --list-sources to see choices.")
+    parser.add_argument("--source", help="Source id; use --list-sources to see choices.")
+    parser.add_argument("--input-file", type=Path, help="Read a local file into the common document schema.")
     parser.add_argument("--list-sources", action="store_true", help="Print built-in and custom source ids.")
     parser.add_argument("--catalog", type=Path, default=Path(__file__).with_name("sources.json"))
     parser.add_argument("--url", help="Override the source URL for a custom public HTTP(S) source.")
@@ -601,28 +603,42 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.limit < 0 or args.pages < 1 or args.timeout <= 0 or args.retries < 0:
             raise ValueError("--limit/retries must be non-negative, pages must be positive, and timeout must be positive.")
-        if args.source in catalog:
-            spec = dict(catalog[args.source])
-        elif args.url and args.kind:
-            spec = {"name": args.source, "kind": args.kind}
+        if args.input_file:
+            if args.url or args.dataset or args.kind:
+                raise ValueError("--input-file cannot be combined with --url, --dataset, or --kind.")
+            source_id = args.source or "local-file"
+            spec = {
+                "id": source_id,
+                "name": args.source or args.input_file.name,
+                "kind": "local",
+                "path": str(args.input_file),
+                "url": str(args.input_file.resolve()),
+                "license": args.license or "unknown",
+            }
         else:
-            raise ValueError(f"Unknown source {args.source!r}; use --list-sources to inspect the catalog.")
-        if args.url:
-            spec["url"] = args.url
-        if args.kind:
-            spec["kind"] = args.kind
-        if args.dataset:
-            spec["dataset"] = args.dataset
-        if args.license is not None:
-            spec["license"] = args.license
-        if spec["kind"] == "huggingface" and not spec.get("dataset"):
-            raise ValueError("Hugging Face sources need a dataset id; pass --dataset.")
-        if spec["kind"] != "huggingface" and not spec.get("url"):
-            raise ValueError("HTTP sources need a URL; pass --url.")
-        if args.page_parameter:
-            spec["page_parameter"] = args.page_parameter
+            source_id = args.source or ("custom" if args.url or args.kind or args.dataset else "tiny-stories")
+            if source_id in catalog:
+                spec = dict(catalog[source_id])
+            elif args.kind and (args.url or args.dataset):
+                spec = {"name": source_id, "kind": args.kind}
+            else:
+                raise ValueError(f"Unknown source {source_id!r}; use --list-sources to inspect the catalog.")
+            if args.url:
+                spec["url"] = args.url
+            if args.kind:
+                spec["kind"] = args.kind
+            if args.dataset:
+                spec["dataset"] = args.dataset
+            if args.license is not None:
+                spec["license"] = args.license
+            if spec["kind"] == "huggingface" and not spec.get("dataset"):
+                raise ValueError("Hugging Face sources need a dataset id; pass --dataset.")
+            if spec["kind"] != "huggingface" and not spec.get("url"):
+                raise ValueError("HTTP sources need a URL; pass --url.")
+            if args.page_parameter:
+                spec["page_parameter"] = args.page_parameter
         count = collect(
-            args.source,
+            source_id,
             spec,
             args.output,
             args.limit,

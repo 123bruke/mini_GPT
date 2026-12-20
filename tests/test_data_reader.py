@@ -1,0 +1,90 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import data_reader
+import download_dataset
+
+
+class DataReaderTests(unittest.TestCase):
+    def test_detects_html_from_bytes_and_extracts_page_metadata(self):
+        payload = (
+            b"<html><head><title>Page title</title>"
+            b'<meta name="author" content="A. Writer">'
+            b'<meta property="article:published_time" content="2026-01-02">'
+            b'<meta name="license" content="CC-BY">'
+            b"</head><body><p>Readable <b>page text</b>.</p>"
+            b"<script>discard this</script></body></html>"
+        )
+
+        self.assertEqual(data_reader.FormatDetector.detect(payload), "html")
+        raw_record = next(data_reader.parse_payload(payload))
+        document = data_reader.SchemaNormalizer.normalize(raw_record, {"id": "web"})
+        data_reader.DocumentValidator.validate(document)
+        self.assertEqual(document["title"], "Page title")
+        self.assertEqual(document["author"], "A. Writer")
+        self.assertEqual(document["date"], "2026-01-02")
+        self.assertEqual(document["license"], "CC-BY")
+        self.assertIn("Readable page text.", document["text"])
+        self.assertNotIn("discard this", document["text"])
+
+    def test_reads_csv_and_xml_into_the_same_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = Path(directory) / "articles.csv"
+            csv_path.write_text(
+                "title,author,date,license,content\nA title,Writer,2026-01-03,CC-BY,Article body\n",
+                encoding="utf-8",
+            )
+            csv_document = next(data_reader.FileReader.read(csv_path))
+
+        xml_payload = (
+            b"<feed><entry><title>Feed title</title><author>Feed author</author>"
+            b"<published>2026-01-04</published><summary>Feed description</summary>"
+            b"</entry></feed>"
+        )
+        xml_record = next(data_reader.parse_payload(xml_payload, "application/atom+xml"))
+        xml_document = data_reader.SchemaNormalizer.normalize(xml_record, {"id": "feed"})
+
+        self.assertEqual(csv_document["title"], "A title")
+        self.assertEqual(csv_document["author"], "Writer")
+        self.assertEqual(csv_document["license"], "CC-BY")
+        self.assertEqual(xml_document["title"], "Feed title")
+        self.assertEqual(xml_document["author"], "Feed author")
+        self.assertEqual(xml_document["date"], "2026-01-04")
+        self.assertEqual(xml_document["text"], "Feed description Feed title")
+
+    def test_local_file_collection_and_training_reader_share_validated_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                json.dumps(
+                    {
+                        "text": "Training text.",
+                        "title": "Sample",
+                        "author": "Writer",
+                        "date": "2026-01-05",
+                        "license": "CC-BY",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            output = root / "output" / "train.jsonl"
+
+            result = download_dataset.main(
+                ["--input-file", str(source), "--output", str(output)]
+            )
+            document = next(download_dataset.load_training_data(output))
+
+        self.assertEqual(result, 0)
+        self.assertEqual(document["text"], "Training text. Sample")
+        self.assertEqual(document["title"], "Sample")
+        self.assertEqual(document["author"], "Writer")
+        self.assertEqual(document["license"], "CC-BY")
+        self.assertEqual(document["source"]["id"], "local-file")
+
+
+if __name__ == "__main__":
+    unittest.main()
