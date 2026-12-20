@@ -3,17 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import csv
-import gzip
 import hashlib
-import html
-from html.parser import HTMLParser
-import io
 import json
 import logging
 import os
 from pathlib import Path
-import re
 import sqlite3
 import sys
 import tempfile
@@ -26,7 +20,19 @@ from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlparse, urlunpa
 from urllib.robotparser import RobotFileParser
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
-import zipfile
+
+from data_reader import (
+    DataReader,
+    DatasetReader,
+    DocumentValidator,
+    FileReader,
+    HtmlParser,
+    SchemaNormalizer,
+    normalize_text,
+    parse_payload,
+    records_from_json,
+    text_from_record,
+)
 
 
 LOGGER = logging.getLogger("data_collector")
@@ -132,203 +138,7 @@ BUILTIN_SOURCES: dict[str, dict[str, Any]] = {
 }
 
 
-class PageParser(HTMLParser):
-    """Extract readable page text and same-page links without extra packages."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self.links: list[str] = []
-        self._skip_depth = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"script", "style", "noscript", "svg"}:
-            self._skip_depth += 1
-        if tag == "a":
-            href = dict(attrs).get("href")
-            if href:
-                self.links.append(href)
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in {"script", "style", "noscript", "svg"} and self._skip_depth:
-            self._skip_depth -= 1
-
-    def handle_data(self, data: str) -> None:
-        if not self._skip_depth:
-            text = data.strip()
-            if text:
-                self.parts.append(text)
-
-
-def normalize_text(value: Any) -> str:
-    if not isinstance(value, str):
-        return ""
-    value = html.unescape(value)
-    return re.sub(r"\s+", " ", value).strip()
-
-
-def records_from_json(value: Any) -> Iterator[dict[str, Any]]:
-    """Yield dictionary records from common API response shapes."""
-    if isinstance(value, list):
-        for item in value:
-            yield from records_from_json(item)
-    elif isinstance(value, dict):
-        for key in ("results", "items", "data", "works", "articles", "docs"):
-            items = value.get(key)
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, dict):
-                        yield item
-                return
-        if not any(isinstance(value.get(field), str) for field in TEXT_FIELDS):
-            for item in value.values():
-                if isinstance(item, (dict, list)):
-                    yield from records_from_json(item)
-            return
-        yield value
-
-
-def text_from_record(record: dict[str, Any]) -> str:
-    parts: list[str] = []
-    for field in TEXT_FIELDS:
-        value = record.get(field)
-        if isinstance(value, str):
-            parts.append(value)
-    # OpenAlex stores abstracts as token-position dictionaries.
-    inverted = record.get("abstract_inverted_index")
-    if isinstance(inverted, dict):
-        words: list[tuple[int, str]] = []
-        for word, positions in inverted.items():
-            if isinstance(positions, list):
-                words.extend((position, word) for position in positions if isinstance(position, int))
-        if words:
-            parts.append(" ".join(word for _, word in sorted(words)))
-    if not parts:
-        ignored_keys = {"id", "url", "links", "license", "source", "doi"}
-
-        def scalar_values(value: Any, key: str = "") -> Iterator[str]:
-            if key.lower() in ignored_keys:
-                return
-            if isinstance(value, dict):
-                for child_key, child in value.items():
-                    yield from scalar_values(child, str(child_key))
-            elif isinstance(value, list):
-                for child in value:
-                    yield from scalar_values(child, key)
-            elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
-                text = normalize_text(str(value))
-                if text and not text.startswith(("http://", "https://")):
-                    yield text
-
-        parts.extend(scalar_values(record))
-    return normalize_text(" ".join(parts))
-
-
-def parse_payload(payload: bytes, content_type: str, url: str) -> Iterator[dict[str, Any]]:
-    """Decode supported web/download formats into metadata-bearing records."""
-    media_type = content_type.split(";", 1)[0].strip().lower()
-    path = urlparse(url).path.lower()
-
-    if media_type in {"application/pdf"} or path.endswith(".pdf"):
-        try:
-            from pypdf import PdfReader
-        except ImportError as exc:
-            raise RuntimeError("PDF input needs pypdf; install it with: pip install pypdf") from exc
-        reader = PdfReader(io.BytesIO(payload))
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
-        if normalize_text(text):
-            yield {"text": normalize_text(text), "url": url}
-        return
-
-    if path.endswith(".docx") or "wordprocessingml" in media_type:
-        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            document = ET.fromstring(archive.read("word/document.xml"))
-        text = " ".join(node.text or "" for node in document.iter() if node.tag.endswith("}t"))
-        if normalize_text(text):
-            yield {"text": normalize_text(text), "url": url}
-        return
-
-    if path.endswith(".parquet") or "parquet" in media_type:
-        try:
-            import pyarrow.parquet as parquet
-        except ImportError as exc:
-            raise RuntimeError("Parquet input needs pyarrow; install it with: pip install pyarrow") from exc
-        table = parquet.read_table(io.BytesIO(payload))
-        for record in table.to_pylist():
-            if text_from_record(record):
-                yield record
-        return
-
-    if path.endswith((".warc.gz", ".wet.gz", ".warc", ".wet")) or media_type in {
-        "application/warc",
-        "application/warc+gzip",
-    }:
-        decoded_bytes = gzip.decompress(payload) if path.endswith((".warc.gz", ".wet.gz")) else payload
-        decoded = decoded_bytes.decode("utf-8", errors="replace")
-        for block in re.split(r"(?=WARC/1\.0)", decoded):
-            is_conversion = "WARC-Type: conversion" in block
-            is_response = "WARC-Type: response" in block
-            if not (is_conversion or is_response or path.endswith((".wet.gz", ".wet"))):
-                continue
-            body = re.split(r"\r?\n\r?\n", block, maxsplit=1)[-1]
-            if is_response:
-                body = re.split(r"\r?\n\r?\n", body, maxsplit=1)[-1]
-            if is_response and "html" in block.lower():
-                parser = PageParser()
-                parser.feed(body)
-                text = normalize_text(" ".join(parser.parts))
-            else:
-                text = normalize_text(body)
-            if text:
-                yield {"text": text, "url": url}
-        return
-
-    text_payload = payload.decode("utf-8-sig", errors="replace")
-    if "json" in media_type or path.endswith((".json", ".jsonl")):
-        if path.endswith(".jsonl"):
-            for line in text_payload.splitlines():
-                if line.strip():
-                    item = json.loads(line)
-                    if isinstance(item, dict):
-                        yield item
-            return
-        yield from records_from_json(json.loads(text_payload))
-        return
-
-    if "xml" in media_type or "rss" in media_type or path.endswith((".xml", ".rss", ".atom")):
-        root = ET.fromstring(text_payload)
-        for entry in root.iter():
-            if entry.tag.split("}")[-1].lower() in {"item", "entry"}:
-                record: dict[str, Any] = {}
-                for child in entry:
-                    key = child.tag.split("}")[-1].lower()
-                    value = "".join(child.itertext()).strip()
-                    if key == "link" and not value:
-                        value = child.attrib.get("href", "")
-                    if value:
-                        record[key] = value
-                if text_from_record(record):
-                    yield record
-        return
-
-    if "html" in media_type or path.endswith((".html", ".htm")):
-        parser = PageParser()
-        parser.feed(text_payload)
-        text = normalize_text(" ".join(parser.parts))
-        if text:
-            yield {"text": text, "url": url}
-        return
-
-    if "csv" in media_type or path.endswith(".csv"):
-        reader = csv.DictReader(io.StringIO(text_payload))
-        for record in reader:
-            if text_from_record(record):
-                yield dict(record)
-        return
-
-    text = normalize_text(text_payload)
-    if text:
-        yield {"text": text, "url": url}
+PageParser = HtmlParser
 
 
 class HttpClient:
