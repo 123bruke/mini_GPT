@@ -12,6 +12,9 @@ import data_reader
 import download_dataset
 from data_engine.collectors.api_collector import collect_api_records
 from data_engine.collectors.web_crawler import crawl_site
+from data_engine.processing.cleaner import clean_text
+from data_engine.processing.language_detector import detect_language
+from data_engine.processing.quality_filter import is_quality_document
 
 
 class DataReaderTests(unittest.TestCase):
@@ -204,6 +207,13 @@ class DataReaderTests(unittest.TestCase):
         self.assertEqual(api_records[1]["title"], "Page 2")
         self.assertEqual(len(web_records), 2)
         self.assertEqual(web_records[1]["title"], "Article")
+
+    def test_optional_processing_helpers(self):
+        self.assertEqual(clean_text("  clean   this text . "), "clean this text.")
+        self.assertEqual(detect_language("The model is learning."), "en")
+        self.assertEqual(detect_language("የአማርኛ ጽሑፍ"), "am")
+        self.assertFalse(is_quality_document({"text": "short"}))
+        self.assertTrue(is_quality_document({"text": "This is a sufficiently long sample document."}))
 
     def test_local_file_collection_and_training_reader_share_validated_schema(self):
         with tempfile.TemporaryDirectory() as directory:
