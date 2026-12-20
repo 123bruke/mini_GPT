@@ -30,11 +30,31 @@ for text in load_texts(Path("data/processed/train.jsonl")):
     ...
 ```
 
+## Data engine layout
+
+The implementation is organized into independent, reusable components:
+
+```text
+data_engine/
+  collectors/   web_crawler.py, api_collector.py, dataset_loader.py
+  storage/      raw_storage.py
+  readers/      base_reader.py, file_reader.py, format_detector.py,
+                dataset_reader.py, text_extractor.py, metadata_extractor.py,
+                schema_normalizer.py, validator.py, parsers/
+  schemas/      document_schema.py
+  processing/   cleaner.py, language_detector.py, quality_filter.py,
+                deduplicator.py
+```
+
+`data_reader.py` remains as a compatibility facade; new code should import
+from `data_engine`. The collector uses the same parser, normalizer, validator,
+and storage modules as local-file reads.
+
 ## Shared data-reading pipeline
 
-`data_reader.py` is the common reader used by the collector and can also read
-local files. It detects the format, extracts text and available metadata,
-normalizes each item, then validates it. For example:
+The reader detects the format, extracts text and available metadata,
+normalizes each item, then validates it. Local files can be collected like
+this:
 
 ```powershell
 python download_dataset.py --input-file data\raw\articles.csv --license CC-BY-4.0
@@ -43,15 +63,17 @@ python download_dataset.py --input-file data\raw\page.html
 
 | Component | Responsibility |
 | --- | --- |
-| `FileReader` | Streams local TXT, JSONL, CSV, and Parquet files; reads other supported files. |
-| `FormatDetector` | Detects format from file extension, MIME type, and content signatures. |
-| `HtmlParser` | Extracts visible page text, title, author, publication date, license hints, and links. |
-| `parse_payload` | Reads HTML, PDF, DOCX, JSON/JSONL, XML/RSS/Atom, CSV, Parquet, and WARC/WET. |
-| `DatasetReader` | Streams Hugging Face dataset examples. |
-| `TextExtractor` | Produces the actual normalized text, including HTML stored in API fields. |
-| `MetadataExtractor` | Preserves title, author, date, and license when supplied by the source. |
-| `SchemaNormalizer` | Converts source records into one consistent document structure. |
-| `DocumentValidator` | Rejects blank text, missing source fields, and values with incorrect types. |
+| `readers/file_reader.py` | Streams local TXT, JSONL, CSV, and Parquet files; reads other supported files. |
+| `readers/format_detector.py` | Detects format from file extension, MIME type, and content signatures. |
+| `readers/parsers/html_reader.py` | Extracts visible page text, title, author, date, license hints, and links. |
+| `readers/parsers/` | Parses PDF, DOCX, JSON/JSONL, XML/RSS/Atom, CSV, Parquet, and plain text. |
+| `readers/dataset_reader.py` | Streams Hugging Face dataset examples. |
+| `readers/text_extractor.py` | Extracts normalized text, including HTML embedded in API fields. |
+| `readers/metadata_extractor.py` | Preserves title, author, date, and license when available. |
+| `readers/schema_normalizer.py` | Converts source records into one consistent document structure. |
+| `readers/validator.py` | Rejects blank text, missing source fields, and invalid field types. |
+| `storage/raw_storage.py` | Maintains the SQLite deduplication index and atomically exports JSONL. |
+| `processing/` | Provides optional cleaning, language hints, quality checks, and deduplication. |
 
 The local reader streams TXT lines, JSONL entries, CSV rows, and Parquet
 batches. It also reads JSON, XML/RSS/Atom, HTML, PDF, DOCX, and WARC/WET. PDF
@@ -68,9 +90,9 @@ Python callers can use the same normalized format directly:
 
 ```python
 from pathlib import Path
-from data_reader import DataReader
+from data_engine.readers.file_reader import FileReader
 
-for document in DataReader.read_file(Path("data/raw/articles.csv")):
+for document in FileReader().read_file(Path("data/raw/articles.csv")):
     print(document["title"], document["text"])
 ```
 
