@@ -23,9 +23,7 @@ import xml.etree.ElementTree as ET
 
 from data_reader import (
     DataReader,
-    DatasetReader,
     DocumentValidator,
-    FileReader,
     HtmlParser,
     SchemaNormalizer,
     normalize_text,
@@ -347,9 +345,9 @@ def http_records(
             else:
                 parser = PageParser()
                 parser.feed(payload.decode("utf-8", errors="replace"))
-                text = normalize_text(" ".join(parser.parts))
-                if text:
-                    yield {"text": text, "url": final_url}
+                record = parser.record(final_url)
+                if text_from_record(record):
+                    yield record
                 for link in parser.links:
                     absolute = urljoin(final_url, link).split("#", 1)[0]
                     if urlparse(absolute).hostname == base_host and absolute not in seen:
@@ -392,21 +390,18 @@ def http_records(
 
 
 def huggingface_records(spec: dict[str, Any], split: str, limit: int) -> Iterator[dict[str, Any]]:
-    try:
-        from datasets import load_dataset
-    except ImportError as exc:
-        raise RuntimeError("Hugging Face sources need datasets; install it with: pip install -r requirements.txt") from exc
-    dataset = load_dataset(str(spec["dataset"]), split=split, streaming=True)
-    count = 0
-    for item in dataset:
-        if not isinstance(item, dict):
-            continue
-        text = text_from_record(item)
-        if text:
-            yield {**item, "text": text}
-            count += 1
-            if limit and count >= limit:
-                return
+    yield from DataReader.read_huggingface(
+        str(spec["dataset"]),
+        split=split,
+        limit=limit,
+        source={
+            "id": spec.get("id", spec["dataset"]),
+            "name": spec.get("name", spec["dataset"]),
+            "url": spec.get("url", f"https://huggingface.co/datasets/{spec['dataset']}"),
+            "license": spec.get("license", "unknown"),
+            "collected_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
 
 
 def content_hash(text: str) -> str:
@@ -434,8 +429,17 @@ def collect(
     )
     connection.commit()
     client = HttpClient(delay, retries, timeout)
+    collection_source = {
+        "id": source_id,
+        "name": spec.get("name", source_id),
+        "url": spec.get("url", spec.get("dataset", "")),
+        "license": spec.get("license", "unknown"),
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+    }
     if spec["kind"] == "huggingface":
         source_records = huggingface_records(spec, split, limit)
+    elif spec["kind"] == "local":
+        source_records = DataReader.read_file(Path(str(spec["path"])), collection_source)
     else:
         source_records = http_records(spec, client, params, pages, graphql_query)
 
@@ -443,30 +447,28 @@ def collect(
     examined = 0
     try:
         for record in source_records:
-            text = text_from_record(record)
+            if not isinstance(record, dict):
+                raise ValueError(f"Source {source_id!r} produced a non-object record.")
+            if {
+                "text",
+                "source",
+                "title",
+                "author",
+                "date",
+                "license",
+                "metadata",
+            }.issubset(record):
+                row = DocumentValidator.validate(record)
+            else:
+                row = SchemaNormalizer.normalize(record, collection_source)
+                DocumentValidator.validate(row)
+            text = row["text"]
             if not text:
                 continue
             examined += 1
             if limit and examined > limit:
                 break
             digest = content_hash(text)
-            metadata = {
-                key: value
-                for key, value in record.items()
-                if key not in {"text", "content", "abstract", "summary", "description", "extract"}
-                and isinstance(value, (str, int, float, bool, type(None)))
-            }
-            row = {
-                "text": text,
-                "source": {
-                    "id": source_id,
-                    "name": spec.get("name", source_id),
-                    "url": spec.get("url", spec.get("dataset", "")),
-                    "license": spec.get("license", "unknown"),
-                    "collected_at": datetime.now(timezone.utc).isoformat(),
-                },
-                "metadata": metadata,
-            }
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO records (content_hash, payload) VALUES (?, ?)",
                 (digest, json.dumps(row, ensure_ascii=False)),
@@ -511,9 +513,23 @@ def load_training_data(path: Path) -> Iterator[dict[str, Any]]:
                 record = json.loads(line)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"Invalid JSONL at {path}:{line_number}: {exc.msg}") from exc
-            if not isinstance(record, dict) or not isinstance(record.get("text"), str):
-                raise ValueError(f"Expected a JSON object with a text field at {path}:{line_number}.")
-            yield record
+            if not isinstance(record, dict):
+                raise ValueError(f"Expected a JSON object at {path}:{line_number}.")
+            source = record.get("source") if isinstance(record.get("source"), dict) else {}
+            if not {
+                "text",
+                "source",
+                "title",
+                "author",
+                "date",
+                "license",
+                "metadata",
+            }.issubset(record):
+                record = SchemaNormalizer.normalize(record, source)
+            try:
+                yield DocumentValidator.validate(record)
+            except ValueError as exc:
+                raise ValueError(f"Invalid document at {path}:{line_number}: {exc}") from exc
 
 
 def load_texts(path: Path) -> Iterator[str]:

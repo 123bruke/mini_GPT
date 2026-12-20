@@ -56,6 +56,9 @@ def _first_string(record: dict[str, Any], names: Iterable[str]) -> str | None:
             nested_value = value.get("value") or value.get("name")
             if isinstance(nested_value, str) and normalize_text(nested_value):
                 return normalize_text(nested_value)
+        isoformat = getattr(value, "isoformat", None)
+        if callable(isoformat):
+            return str(isoformat())
     return None
 
 
@@ -113,7 +116,12 @@ def text_from_record(record: dict[str, Any]) -> str:
                     yield text
 
         parts.extend(scalar_values(record))
-    return normalize_text(" ".join(parts))
+    text = normalize_text(" ".join(parts))
+    if re.search(r"</?(?:html|body|article|p|div|span|br|h[1-6]|a)\b", text, re.IGNORECASE):
+        parser = HtmlParser()
+        parser.feed(text)
+        text = normalize_text(" ".join(parser.parts))
+    return text
 
 
 class FormatDetector:
@@ -153,21 +161,20 @@ class FormatDetector:
             return "csv"
 
         prefix = payload[:4096].decode("utf-8-sig", errors="replace").lstrip().lower()
-        if prefix.startswith(("%pdf-",)):
-            return "pdf"
         if prefix.startswith(("<!doctype html", "<html", "<head", "<body")):
             return "html"
         if prefix.startswith(("<?xml", "<rss", "<feed")):
             root_tag = prefix[:200]
             return "rss" if "<rss" in root_tag else "atom" if "<feed" in root_tag else "xml"
         if prefix.startswith(("{", "[")):
+            return "jsonl" if path.endswith(".jsonl") else "json"
+        if payload.startswith(b"PK\x03\x04"):
             try:
-                json.loads(prefix)
-            except json.JSONDecodeError:
-                if path.endswith(".jsonl"):
-                    return "jsonl"
-            else:
-                return "json"
+                with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                    if "word/document.xml" in archive.namelist():
+                        return "docx"
+            except zipfile.BadZipFile:
+                pass
         if "\n" in prefix and any(separator in prefix for separator in (",", "\t", ";")):
             try:
                 csv.Sniffer().sniff(prefix[:2048])
@@ -269,17 +276,30 @@ class SchemaNormalizer:
     @staticmethod
     def normalize(record: dict[str, Any], source: dict[str, Any] | None = None) -> dict[str, Any]:
         source = source or {}
-        metadata = MetadataExtractor.extract(record)
+        metadata_source = dict(record.get("metadata", {})) if isinstance(record.get("metadata"), dict) else {}
+        metadata_source.update(record)
+        metadata = MetadataExtractor.extract(metadata_source)
         source_license = str(source.get("license") or "unknown")
         license_value = metadata["license"] or source_license
         source_url = str(source.get("url") or "")
         record_url = _first_string(record, ("url", "link", "permalink", "source_url"))
         text = TextExtractor.extract(record)
-        output_metadata = {
+        output_metadata = dict(record.get("metadata", {})) if isinstance(record.get("metadata"), dict) else {}
+        output_metadata.update({
             key: value
             for key, value in record.items()
-            if key.lower() not in CONTENT_FIELDS
-        }
+            if key.lower() not in CONTENT_FIELDS and key.lower() != "metadata"
+        })
+
+        def json_safe(value: Any) -> Any:
+            if value is None or isinstance(value, (str, int, float, bool)):
+                return value
+            if isinstance(value, dict):
+                return {str(key): json_safe(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [json_safe(item) for item in value]
+            return str(value)
+
         return {
             "text": text,
             "source": {
@@ -293,7 +313,7 @@ class SchemaNormalizer:
             "author": metadata["author"],
             "date": metadata["date"],
             "license": license_value,
-            "metadata": output_metadata,
+            "metadata": json_safe(output_metadata),
         }
 
 
