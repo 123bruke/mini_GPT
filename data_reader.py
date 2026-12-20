@@ -96,14 +96,15 @@ def records_from_json(value: Any) -> Iterator[dict[str, Any]]:
         for item in value:
             yield from records_from_json(item)
     elif isinstance(value, dict):
+        lowered = {str(key).lower(): item for key, item in value.items()}
         for key in ("results", "items", "data", "works", "articles", "docs"):
-            items = value.get(key)
+            items = lowered.get(key)
             if isinstance(items, list):
                 for item in items:
                     if isinstance(item, dict):
                         yield item
                 return
-        if not any(isinstance(value.get(field), str) for field in TEXT_FIELDS):
+        if not any(isinstance(lowered.get(field), str) for field in TEXT_FIELDS):
             for item in value.values():
                 if isinstance(item, (dict, list)):
                     yield from records_from_json(item)
@@ -114,11 +115,12 @@ def records_from_json(value: Any) -> Iterator[dict[str, Any]]:
 def text_from_record(record: dict[str, Any]) -> str:
     """Extract useful text, including nested open-data values."""
     parts: list[str] = []
+    lowered = {str(key).lower(): value for key, value in record.items()}
     for field in TEXT_FIELDS:
-        value = record.get(field)
+        value = lowered.get(field)
         if isinstance(value, str):
             parts.append(value)
-    inverted = record.get("abstract_inverted_index")
+    inverted = lowered.get("abstract_inverted_index")
     if isinstance(inverted, dict):
         words: list[tuple[int, str]] = []
         for word, positions in inverted.items():
@@ -173,7 +175,7 @@ class FormatDetector:
             return "docx"
         if payload.startswith(b"PK\x03\x04") and path.endswith(".docx"):
             return "docx"
-        if path.endswith(".jsonl"):
+        if path.endswith((".jsonl", ".ndjson")):
             return "jsonl"
         if "json" in mime or path.endswith(".json"):
             return "json"
@@ -181,10 +183,10 @@ class FormatDetector:
             return "rss"
         if "atom" in mime or path.endswith(".atom"):
             return "atom"
-        if "xml" in mime or path.endswith(".xml"):
-            return "xml"
         if "html" in mime or path.endswith((".html", ".htm")):
             return "html"
+        if "xml" in mime or path.endswith(".xml"):
+            return "xml"
         if "csv" in mime or path.endswith(".csv"):
             return "csv"
 
