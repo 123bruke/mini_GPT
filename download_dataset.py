@@ -23,7 +23,7 @@ from typing import Any, Iterator
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
-from urllib.request import Request
+from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -31,6 +31,7 @@ import zipfile
 LOGGER = logging.getLogger("data_collector")
 USER_AGENT = "GPTDataCollector/1.0 (respectful public-data collection)"
 TEXT_FIELDS = (
+    "title",
     "text",
     "content",
     "abstract",
@@ -38,7 +39,6 @@ TEXT_FIELDS = (
     "description",
     "extract",
     "snippet",
-    "title",
     "notes",
 )
 
@@ -390,7 +390,6 @@ def http_records(
     client: HttpClient,
     params: dict[str, str],
     pages: int,
-    max_records: int,
     graphql_query: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     kind = str(spec["kind"])
@@ -568,7 +567,7 @@ def collect(
     if spec["kind"] == "huggingface":
         source_records = huggingface_records(spec, split, limit)
     else:
-        source_records = http_records(spec, client, params, pages, limit, graphql_query)
+        source_records = http_records(spec, client, params, pages, graphql_query)
 
     added = 0
     examined = 0
@@ -630,6 +629,27 @@ def export_jsonl(connection: sqlite3.Connection, output: Path) -> None:
     finally:
         if temporary_path and os.path.exists(temporary_path):
             os.unlink(temporary_path)
+
+
+def load_training_data(path: Path) -> Iterator[dict[str, Any]]:
+    """Stream JSONL records written by this collector for a training pipeline."""
+    with path.open(encoding="utf-8") as file:
+        for line_number, line in enumerate(file, start=1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid JSONL at {path}:{line_number}: {exc.msg}") from exc
+            if not isinstance(record, dict) or not isinstance(record.get("text"), str):
+                raise ValueError(f"Expected a JSON object with a text field at {path}:{line_number}.")
+            yield record
+
+
+def load_texts(path: Path) -> Iterator[str]:
+    """Yield only the text values for tokenizers and model-training code."""
+    for record in load_training_data(path):
+        yield record["text"]
 
 
 def load_catalog(path: Path) -> dict[str, dict[str, Any]]:

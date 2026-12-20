@@ -18,6 +18,17 @@ python download_dataset.py --source bbc-news --output data/processed/news.jsonl
 
 The default is a 5,000-record streaming sample from TinyStories. Hugging Face
 datasets use their `train` split by default; change it with `--split`.
+Training code can consume the corpus incrementally without loading it all into
+memory:
+
+```python
+from pathlib import Path
+from download_dataset import load_texts
+
+for text in load_texts(Path("data/processed/train.jsonl")):
+    # Pass text to your tokenizer or training batch builder.
+    ...
+```
 
 ## Other public APIs and files
 

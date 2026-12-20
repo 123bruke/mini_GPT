@@ -50,6 +50,7 @@ class DownloadDatasetTests(unittest.TestCase):
             self.assertEqual(second_added, 0)
             self.assertEqual(len(saved_records), 1)
             self.assertEqual(saved_records[0]["source"]["license"], "unknown")
+            self.assertEqual(list(download_dataset.load_texts(output)), ["A sample story."])
 
 
 if __name__ == "__main__":
