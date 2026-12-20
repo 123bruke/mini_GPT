@@ -5,7 +5,7 @@ line has a normalized `text` field plus source, license, collection-time, and
 record metadata. A neighboring SQLite file keeps the deduplication index, so
 re-running a collection adds new records without duplicating existing text.
 
-Run commands from this directory:
+Run commands from this directory:                  
 
 ```powershell
 python -m pip install -r requirements.txt
