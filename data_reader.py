@@ -397,7 +397,7 @@ def parse_payload(payload: bytes, content_type: str = "", filename: str = "") ->
             "title": document_metadata.get("/Title"),
             "author": document_metadata.get("/Author"),
             "date": document_metadata.get("/CreationDate"),
-            "license": document_metadata.get("/Subject"),
+            "subject": document_metadata.get("/Subject"),
             "url": filename,
         }
         if text_from_record(record):

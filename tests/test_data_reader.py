@@ -59,6 +59,41 @@ class DataReaderTests(unittest.TestCase):
         self.assertEqual(xml_document["date"], "2026-01-04")
         self.assertEqual(xml_document["text"], "Feed title Feed description")
 
+    def test_reads_json_shapes_and_rejects_invalid_documents(self):
+        payload = json.dumps(
+            {"results": [{"title": "First", "abstract": "One."}, {"title": "Second", "abstract": "Two."}]}
+        ).encode("utf-8")
+        records = list(data_reader.parse_payload(payload, "application/json"))
+        documents = [
+            data_reader.DocumentValidator.validate(data_reader.SchemaNormalizer.normalize(record))
+            for record in records
+        ]
+
+        self.assertEqual([document["title"] for document in documents], ["First", "Second"])
+        self.assertTrue(all(document["license"] == "unknown" for document in documents))
+        self.assertEqual(
+            data_reader.TextExtractor.extract(
+                {"content": "<p>Formatted <b>HTML</b>.</p><script>not text</script>"}
+            ),
+            "Formatted HTML.",
+        )
+        with self.assertRaisesRegex(ValueError, "non-empty string"):
+            data_reader.DocumentValidator.validate(
+                {
+                    "text": " ",
+                    "source": {"id": "id", "name": "name", "url": "url", "collected_at": "now", "license": "unknown"},
+                    "title": None,
+                    "author": None,
+                    "date": None,
+                    "license": "unknown",
+                    "metadata": {},
+                }
+            )
+        invalid_document = dict(documents[0])
+        invalid_document["title"] = 42
+        with self.assertRaisesRegex(ValueError, "string or null"):
+            data_reader.DocumentValidator.validate(invalid_document)
+
     def test_detects_and_reads_docx_pdf_and_parquet(self):
         docx_buffer = io.BytesIO()
         with zipfile.ZipFile(docx_buffer, "w") as archive:
