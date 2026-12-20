@@ -1,7 +1,12 @@
+import io
 import json
 from pathlib import Path
+import sys
 import tempfile
+import types
 import unittest
+from unittest.mock import patch
+import zipfile
 
 import data_reader
 import download_dataset
@@ -52,7 +57,74 @@ class DataReaderTests(unittest.TestCase):
         self.assertEqual(xml_document["title"], "Feed title")
         self.assertEqual(xml_document["author"], "Feed author")
         self.assertEqual(xml_document["date"], "2026-01-04")
-        self.assertEqual(xml_document["text"], "Feed description Feed title")
+        self.assertEqual(xml_document["text"], "Feed title Feed description")
+
+    def test_detects_and_reads_docx_pdf_and_parquet(self):
+        docx_buffer = io.BytesIO()
+        with zipfile.ZipFile(docx_buffer, "w") as archive:
+            archive.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="urn:word"><w:body><w:p><w:t>Hello document.</w:t>'
+                "</w:p></w:body></w:document>",
+            )
+            archive.writestr(
+                "docProps/core.xml",
+                '<core xmlns:dc="urn:dc"><dc:title>DOCX title</dc:title>'
+                "<dc:creator>DOCX author</dc:creator></core>",
+            )
+        docx_payload = docx_buffer.getvalue()
+        docx_record = next(data_reader.parse_payload(docx_payload, filename="sample.docx"))
+
+        class FakePdfReader:
+            metadata = {"/Title": "PDF title", "/Author": "PDF author", "/CreationDate": "2026"}
+
+            def __init__(self, _payload):
+                self.pages = [types.SimpleNamespace(extract_text=lambda: "PDF body")]
+
+        fake_pypdf = types.ModuleType("pypdf")
+        fake_pypdf.PdfReader = FakePdfReader
+        with patch.dict(sys.modules, {"pypdf": fake_pypdf}):
+            pdf_record = next(data_reader.parse_payload(b"%PDF-1.7", filename="sample.pdf"))
+
+        fake_parquet_module = types.ModuleType("pyarrow.parquet")
+        fake_parquet_module.read_table = lambda _payload: types.SimpleNamespace(
+            to_pylist=lambda: [{"title": "Parquet title", "text": "Parquet body"}]
+        )
+        fake_pyarrow = types.ModuleType("pyarrow")
+        fake_pyarrow.__path__ = []
+        fake_pyarrow.parquet = fake_parquet_module
+        with patch.dict(
+            sys.modules,
+            {"pyarrow": fake_pyarrow, "pyarrow.parquet": fake_parquet_module},
+        ):
+            parquet_record = next(data_reader.parse_payload(b"PAR1data", filename="sample.parquet"))
+
+        self.assertEqual(data_reader.FormatDetector.detect(docx_payload, "sample.docx"), "docx")
+        self.assertEqual(data_reader.text_from_record(docx_record), "DOCX title Hello document.")
+        self.assertEqual(data_reader.MetadataExtractor.extract(docx_record)["author"], "DOCX author")
+        self.assertEqual(data_reader.text_from_record(pdf_record), "PDF title PDF body")
+        self.assertEqual(data_reader.MetadataExtractor.extract(pdf_record)["author"], "PDF author")
+        self.assertEqual(data_reader.FormatDetector.detect(b"PAR1data"), "parquet")
+        self.assertEqual(data_reader.text_from_record(parquet_record), "Parquet title Parquet body")
+
+    def test_huggingface_reader_streams_normalized_documents(self):
+        fake_datasets = types.ModuleType("datasets")
+        fake_datasets.load_dataset = lambda dataset_id, split, streaming: [
+            {"title": "Story title", "text": "Story body", "author": "Writer"}
+        ]
+        with patch.dict(sys.modules, {"datasets": fake_datasets}):
+            document = next(
+                data_reader.DataReader.read_huggingface(
+                    "sample/dataset",
+                    source={"id": "sample", "name": "Sample dataset"},
+                    limit=1,
+                )
+            )
+
+        self.assertEqual(document["text"], "Story title Story body")
+        self.assertEqual(document["source"]["id"], "sample")
+        self.assertEqual(document["author"], "Writer")
+        self.assertTrue(document["source"]["collected_at"])
 
     def test_local_file_collection_and_training_reader_share_validated_schema(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -79,7 +151,7 @@ class DataReaderTests(unittest.TestCase):
             document = next(download_dataset.load_training_data(output))
 
         self.assertEqual(result, 0)
-        self.assertEqual(document["text"], "Training text. Sample")
+        self.assertEqual(document["text"], "Sample Training text.")
         self.assertEqual(document["title"], "Sample")
         self.assertEqual(document["author"], "Writer")
         self.assertEqual(document["license"], "CC-BY")

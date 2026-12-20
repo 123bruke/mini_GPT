@@ -30,6 +30,50 @@ for text in load_texts(Path("data/processed/train.jsonl")):
     ...
 ```
 
+## Shared data-reading pipeline
+
+`data_reader.py` is the common reader used by the collector and can also read
+local files. It detects the format, extracts text and available metadata,
+normalizes each item, then validates it. For example:
+
+```powershell
+python download_dataset.py --input-file data\raw\articles.csv --license CC-BY-4.0
+python download_dataset.py --input-file data\raw\page.html
+```
+
+| Component | Responsibility |
+| --- | --- |
+| `FileReader` | Streams local TXT, JSONL, CSV, and Parquet files; reads other supported files. |
+| `FormatDetector` | Detects format from file extension, MIME type, and content signatures. |
+| `HtmlParser` | Extracts visible page text, title, author, publication date, license hints, and links. |
+| `parse_payload` | Reads HTML, PDF, DOCX, JSON/JSONL, XML/RSS/Atom, CSV, Parquet, and WARC/WET. |
+| `DatasetReader` | Streams Hugging Face dataset examples. |
+| `TextExtractor` | Produces the actual normalized text, including HTML stored in API fields. |
+| `MetadataExtractor` | Preserves title, author, date, and license when supplied by the source. |
+| `SchemaNormalizer` | Converts source records into one consistent document structure. |
+| `DocumentValidator` | Rejects blank text, missing source fields, and values with incorrect types. |
+
+The local reader streams TXT lines, JSONL entries, CSV rows, and Parquet
+batches. It also reads JSON, XML/RSS/Atom, HTML, PDF, DOCX, and WARC/WET. PDF
+and Parquet need the optional packages listed below. Hugging Face datasets
+are streamed through the same normalization and validation steps.
+
+Each normalized JSONL document has `text`, `title`, `author`, `date`,
+`license`, `source` (`id`, `name`, `url`, `collected_at`, and `license`), and
+`metadata`. Missing author/date/title values are `null`; unknown license values
+remain `"unknown"`. Invalid or empty documents raise an error instead of
+silently entering the training corpus.
+
+Python callers can use the same normalized format directly:
+
+```python
+from pathlib import Path
+from data_reader import DataReader
+
+for document in DataReader.read_file(Path("data/raw/articles.csv")):
+    print(document["title"], document["text"])
+```
+
 ## Other public APIs and files
 
 Built-in HTTP sources support pagination, retries, per-host delays, and

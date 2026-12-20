@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime, timezone
 import gzip
 import html
 from html.parser import HTMLParser
@@ -17,6 +18,7 @@ import zipfile
 
 
 TEXT_FIELDS = (
+    "title",
     "text",
     "content",
     "content:encoded",
@@ -26,11 +28,19 @@ TEXT_FIELDS = (
     "extract",
     "snippet",
     "notes",
-    "title",
 )
-TITLE_FIELDS = ("title", "headline", "name", "label")
+TITLE_FIELDS = ("title", "headline", "display_name", "work_title", "name", "label")
 AUTHOR_FIELDS = ("author", "authors", "creator", "byline", "author_name", "dc:creator")
-DATE_FIELDS = ("date", "published", "published_at", "pubdate", "created_at", "updated_at", "datepublished")
+DATE_FIELDS = (
+    "date",
+    "published",
+    "published_at",
+    "pubdate",
+    "created_at",
+    "updated_at",
+    "datepublished",
+    "publication_year",
+)
 LICENSE_FIELDS = ("license", "licence", "license_url", "rights")
 CONTENT_FIELDS = set(TEXT_FIELDS) | {"abstract_inverted_index"}
 
@@ -39,7 +49,8 @@ def normalize_text(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     value = html.unescape(value)
-    return re.sub(r"\s+", " ", value).strip()
+    value = re.sub(r"\s+", " ", value).strip()
+    return re.sub(r"\s+([,.;:!?])", r"\1", value)
 
 
 def _first_string(record: dict[str, Any], names: Iterable[str]) -> str | None:
@@ -49,13 +60,30 @@ def _first_string(record: dict[str, Any], names: Iterable[str]) -> str | None:
         if isinstance(value, str) and normalize_text(value):
             return normalize_text(value)
         if isinstance(value, list):
-            values = [normalize_text(item) for item in value if isinstance(item, str)]
+            values = []
+            for item in value:
+                if isinstance(item, str):
+                    values.append(normalize_text(item))
+                elif isinstance(item, dict):
+                    for nested_key in ("display_name", "name", "value"):
+                        nested = item.get(nested_key)
+                        if isinstance(nested, str) and normalize_text(nested):
+                            values.append(normalize_text(nested))
+                            break
+                    else:
+                        nested_author = item.get("author")
+                        if isinstance(nested_author, dict):
+                            nested_name = nested_author.get("display_name") or nested_author.get("name")
+                            if isinstance(nested_name, str) and normalize_text(nested_name):
+                                values.append(normalize_text(nested_name))
             if values:
                 return "; ".join(values)
         if isinstance(value, dict):
             nested_value = value.get("value") or value.get("name")
             if isinstance(nested_value, str) and normalize_text(nested_value):
                 return normalize_text(nested_value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
         isoformat = getattr(value, "isoformat", None)
         if callable(isoformat):
             return str(isoformat())
@@ -161,7 +189,7 @@ class FormatDetector:
             return "csv"
 
         prefix = payload[:4096].decode("utf-8-sig", errors="replace").lstrip().lower()
-        if prefix.startswith(("<!doctype html", "<html", "<head", "<body")):
+        if re.search(r"<!doctype\s+html|<html\b|<head\b|<body\b", prefix[:2048]):
             return "html"
         if prefix.startswith(("<?xml", "<rss", "<feed")):
             root_tag = prefix[:200]
@@ -228,7 +256,7 @@ class HtmlParser(HTMLParser):
             return
         if self._inside_title:
             self._title_parts.append(text)
-        if not self._ignored_depth:
+        elif not self._ignored_depth:
             self.parts.append(text)
 
     def record(self, url: str) -> dict[str, Any]:
@@ -305,8 +333,8 @@ class SchemaNormalizer:
             "source": {
                 "id": str(source.get("id") or "unknown"),
                 "name": str(source.get("name") or source.get("id") or "unknown"),
-                "url": record_url or source_url,
-                "collected_at": str(source.get("collected_at") or ""),
+                "url": record_url or source_url or "unknown",
+                "collected_at": str(source.get("collected_at") or datetime.now(timezone.utc).isoformat()),
                 "license": license_value,
             },
             "title": metadata["title"],
@@ -329,6 +357,8 @@ class DocumentValidator:
         for field in cls.REQUIRED_SOURCE_FIELDS:
             if not isinstance(document["source"].get(field), str):
                 raise ValueError(f"Document source field {field!r} must be a string.")
+            if not document["source"][field].strip():
+                raise ValueError(f"Document source field {field!r} cannot be empty.")
         for field in ("title", "author", "date"):
             if document.get(field) is not None and not isinstance(document[field], str):
                 raise ValueError(f"Document field {field!r} must be a string or null.")
@@ -388,8 +418,9 @@ def parse_payload(payload: bytes, content_type: str = "", filename: str = "") ->
         if properties is not None:
             for node in properties:
                 key = node.tag.split("}")[-1].lower()
-                if key in {"title", "creator", "date", "rights", "description"} and node.text:
-                    record[{"creator": "author", "rights": "license"}.get(key, key)] = node.text
+                if key in {"title", "creator", "date", "created", "modified", "rights", "description"} and node.text:
+                    target = {"creator": "author", "rights": "license", "created": "date", "modified": "date"}.get(key, key)
+                    record[target] = node.text
         if text_from_record(record):
             yield record
         return
@@ -422,7 +453,7 @@ def parse_payload(payload: bytes, content_type: str = "", filename: str = "") ->
                 parser.feed(body)
                 record = parser.record(filename)
             else:
-                record = {"text": body, "url": filename}
+                record = {"text": normalize_text(body), "url": filename}
             if text_from_record(record):
                 yield record
         return
@@ -498,14 +529,36 @@ class FileReader:
         }
         if path.suffix.lower() in {".txt", ".text"}:
             with path.open(encoding="utf-8-sig", errors="replace") as file:
+                buffer: list[str] = []
+                buffer_start = 1
+                buffer_size = 0
+
+                def normalized_chunk(end_line: int) -> dict[str, Any]:
+                    return SchemaNormalizer.normalize(
+                        {
+                            "text": " ".join(buffer),
+                            "line_start": buffer_start,
+                            "line_end": end_line,
+                            "url": str(path.resolve()),
+                        },
+                        source_info,
+                    )
+
                 for line_number, line in enumerate(file, start=1):
-                    text = normalize_text(line)
+                    text = line.strip()
                     if text:
-                        document = SchemaNormalizer.normalize(
-                            {"text": text, "line": line_number, "url": str(path.resolve())},
-                            source_info,
-                        )
+                        if not buffer:
+                            buffer_start = line_number
+                        buffer.append(text)
+                        buffer_size += len(text)
+                    if (not text or buffer_size >= 50_000) and buffer:
+                        document = normalized_chunk(line_number)
                         yield DocumentValidator.validate(document)
+                        buffer = []
+                        buffer_size = 0
+                if buffer:
+                    document = normalized_chunk(line_number)
+                    yield DocumentValidator.validate(document)
             return
 
         if path.suffix.lower() in {".jsonl", ".ndjson"}:
