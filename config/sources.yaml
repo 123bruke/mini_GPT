@@ -1,0 +1,49 @@
+# Data source definitions.
+# Each source the pipeline can collect from is listed here.
+# Add, remove, or edit sources without changing code.
+
+sources:
+  # HuggingFace datasets (the main collection source).
+  huggingface:
+    type: "huggingface"
+    enabled: true
+    datasets:
+      - "data_pipeline/wikipedia-abstracts"
+      - "data_pipeline/common-crawl-snippets"
+    split: "train"
+    streaming: true
+    trust_remote_code: false
+    max_samples: 500
+
+  # Local file sources (sample data, manual imports).
+  local_files:
+    type: "local"
+    enabled: true
+    directories:
+      - "../data/sample_data"
+    file_patterns:
+      - "*.csv"
+      - "*.xml"
+      - "*.txt"
+      - "*.html"
+      - "*.jsonl"
+    recursive: false
+
+  # Web crawl sources (optional, requires GUARDIAN_API_KEY).
+  web_crawl:
+    type: "web"
+    enabled: false
+    api_key_env: "GUARDIAN_API_KEY"
+    seed_urls: []
+    max_pages: 100
+    respect_robots: true
+    request_delay_seconds: 1.0
+
+  # API sources (optional).
+  api_endpoints:
+    type: "api"
+    enabled: false
+    base_urls: []
+    endpoints: []
+    auth_method: "none"
+    rate_limit_per_minute: 60

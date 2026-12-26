@@ -5,6 +5,7 @@ This checker runs before the main pipeline. It verifies:
 - Python version
 - required external libraries
 - optional external libraries
+- the four config YAML files: settings.yaml, sources.yaml, quality.yaml, processing.yaml
 - key project paths and simple configuration expectations
 
 Results are reported on the terminal through Python's logging library.
@@ -97,6 +98,25 @@ def check_environment(key: str, *, optional: bool = False) -> bool:
     return False
 
 
+def check_config_file(path: Path, label: str) -> bool:
+    """Check that a config YAML file exists and has content."""
+    if not path.is_file():
+        LOG.error("CONFIG FAIL | %s not found at %s", label, path)
+        return False
+    try:
+        import yaml
+        with path.open(encoding="utf-8") as stream:
+            data = yaml.safe_load(stream)
+        if not isinstance(data, dict) or not data:
+            LOG.error("CONFIG FAIL | %s exists but is empty or invalid", label)
+            return False
+        LOG.info("CONFIG OK | %s loaded (%d keys)", label, len(data))
+        return True
+    except Exception as exc:
+        LOG.error("CONFIG FAIL | %s could not be parsed: %s", label, exc)
+        return False
+
+
 def main() -> int:
     """Run configuration checks and report the readiness state."""
     LOG.info("=== Configuration checks ===")
@@ -124,10 +144,18 @@ def main() -> int:
 
     project_root = Path(__file__).resolve().parent
     data_root = project_root.parent / "data"
+    config_dir = project_root / "config"
 
     path_ok = True
     path_ok &= check_path(project_root, "project_root")
     path_ok &= check_path(project_root / "data_engine", "data_engine package")
+
+    # The config folder and its four YAML files are required.
+    path_ok &= check_path(config_dir, "config folder")
+    path_ok &= check_config_file(config_dir / "settings.yaml", "settings.yaml")
+    path_ok &= check_config_file(config_dir / "sources.yaml", "sources.yaml")
+    path_ok &= check_config_file(config_dir / "quality.yaml", "quality.yaml")
+    path_ok &= check_config_file(config_dir / "processing.yaml", "processing.yaml")
 
     # The data folders are useful, but the workflow can still run without them.
     check_path(data_root, "data folder", exists=True)
@@ -135,6 +163,16 @@ def main() -> int:
 
     env_ok = True
     env_ok &= check_environment("GUARDIAN_API_KEY", optional=True)
+
+    # Verify the config loader can read the config.
+    try:
+        sys.path.insert(0, str(project_root))
+        from data_engine.config_loader import get_config
+        cfg = get_config()
+        LOG.info("CONFIG OK | config_loader reads config (%s)", cfg)
+    except Exception as exc:
+        LOG.error("CONFIG FAIL | config_loader could not load config: %s", exc)
+        return 4
 
     LOG.info("=== Configuration checks done ===")
     if not python_ok or not pkg_ok or not path_ok or not env_ok:

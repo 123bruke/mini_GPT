@@ -1,0 +1,38 @@
+# Project-wide application settings.
+# These control the overall behavior of the pipeline and tools.
+
+# Application identity and version.
+app:
+  name: "gpt-from-scratch"
+  version: "1.0.0"
+
+# Python runtime requirements.
+python:
+  min_version: "3.9"
+
+# Project paths (relative to the project root).
+paths:
+  project_root: "."
+  data_root: "../data"
+  data_raw: "../data/raw"
+  data_processed: "../data/processed"
+  data_sample: "../data/sample_data"
+  data_engine_package: "data_engine"
+  cache_dir: "../data/cache"
+  logs_dir: "../logs"
+
+# Logging configuration.
+logging:
+  level: "INFO"
+  format: "%(levelname)s | %(message)s"
+
+# Default schema version used across the project.
+schema:
+  version: "1.0.0"
+
+# Run limits.
+limits:
+  max_documents_per_run: 10000
+  max_text_length_chars: 1000000
+  min_word_count: 10
+  max_workers: 4

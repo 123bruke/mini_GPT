@@ -1,0 +1,63 @@
+# Document quality thresholds and filters.
+# The pipeline uses these to keep only high-quality documents.
+
+quality:
+  # Text length filters.
+  text:
+    min_word_count: 10
+    max_word_count: 500000
+    min_character_count: 50
+    max_character_count: 1000000
+    min_paragraph_count: 1
+    empty_text_phrases_to_avoid:
+      - "no content"
+      - "lorem ipsum"
+      - "placeholder"
+      - "sample text"
+
+  # Language filter (keep only these languages if detector is active).
+  language:
+    enabled: true
+    allowed_languages:
+      - "en"
+      - "es"
+      - "fr"
+      - "de"
+      - "ja"
+      - "zh"
+    default_language: "en"
+    fallback_on_unknown: false
+
+  # Duplicate detection.
+  deduplication:
+    enabled: true
+    method: "minhash"
+    similarity_threshold: 0.85
+    bloom_filter_size: 1000000
+    cache_file: "../data/cache/dedup_cache.bin"
+
+  # Content safety (simple heuristics).
+  safety:
+    enabled: true
+    block_toxic_keywords: []
+    min_ratio_alphanumeric: 0.5
+    max_ratio_punctuation: 0.5
+    skip_boilerplate: true
+    boilerplate_patterns:
+      - "<meta name=\"viewport\""
+      - "<!DOCTYPE"
+      - "</html>"
+
+  # Format-specific quality checks.
+  format_quality:
+    html:
+      min_text_length_after_strip: 50
+      require_title: false
+    pdf:
+      min_pages: 1
+      require_extractable_text: true
+    docx:
+      min_paragraphs: 1
+    csv:
+      min_rows: 1
+      required_columns: []

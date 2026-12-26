@@ -67,6 +67,7 @@ def main() -> int:
         ("data_engine.collectors.web_crawler", "collectors.web_crawler"),
         ("data_engine.collectors.api_collector", "collectors.api_collector"),
         ("data_engine.collectors.dataset_loader", "collectors.dataset_loader"),
+        ("data_engine.config_loader", "config_loader"),
     ]
 
     LOG.info("=== Independent import checks ===")
@@ -96,6 +97,17 @@ def main() -> int:
         LOG.info("PIPELINE OK | Schema + normalize + validate round-trip succeeded.")
     except Exception as exc:
         LOG.error("PIPELINE FAIL | %s", exc)
+        return 3
+
+    LOG.info("=== Config loader sanity check ===")
+    try:
+        from data_engine.config_loader import get_config
+        cfg = get_config()
+        settings_version = cfg.get("settings.schema.version", "unknown")
+        processing_version = cfg.get("processing.schema.version", "unknown")
+        LOG.info("CONFIG OK | settings.schema.version=%s, processing.schema.version=%s", settings_version, processing_version)
+    except Exception as exc:
+        LOG.error("CONFIG FAIL | %s", exc)
         return 3
 
     LOG.info("=== All checks passed ===")

@@ -1,0 +1,82 @@
+# Pipeline processing configuration.
+# These control how documents are normalized, validated, cleaned, and stored.
+
+processing:
+  # Schema settings.
+  schema:
+    version: "1.0.0"
+    enforce_strict: true
+    allow_missing_optional: true
+    fields_required:
+      - "text"
+      - "source"
+      - "content"
+      - "statistics"
+      - "processing"
+      - "metadata"
+      - "schema_version"
+    fields_optional:
+      - "document_id"
+
+  # Text normalization pipeline.
+  text_normalization:
+    normalize_whitespace: true
+    normalize_unicode: true
+    remove_control_characters: true
+    strip_html_before_count: false
+    collapse_multiple_spaces: true
+    trim_edges: true
+    normalize_newlines: "unix"
+
+  # Metadata extraction rules.
+  metadata:
+    extract_from_content: true
+    extract_from_text_snippet: true
+    max_snippet_length: 2000
+    infer_language_from_content: true
+    infer_document_type: true
+    auto_detect_topics: false
+
+  # Cleaning pipeline steps.
+  cleaning:
+    enabled: true
+    steps:
+      - "deduplicate"
+      - "filter_quality"
+      - "detect_language"
+      - "normalize_text"
+    deduplicate_first: true
+    keep_invalid_for_review: false
+
+  # Statistics computation.
+  statistics:
+    compute_word_count: true
+    compute_character_count: true
+    compute_paragraph_count: true
+    word_split_pattern: "\\S+"
+    paragraph_split_pattern: "\\n\\s*\\n"
+
+  # Storage destinations.
+  storage:
+    raw_dir: "../data/raw"
+    processed_dir: "../data/processed"
+    raw_file_format: "jsonl"
+    processed_file_format: "jsonl"
+    compress_processed: false
+    naming_pattern: "documents_{timestamp}.jsonl"
+    timestamp_format: "%Y%m%d_%H%M%S"
+
+  # Pipeline version tracking.
+  pipeline_version:
+    current: "1.0.0"
+    record_in_document: true
+    field_name: "processing.pipeline_version"
+
+  # Error handling.
+  errors:
+    fail_on_invalid: false
+    log_invalid_documents: true
+    max_consecutive_errors: 10
+    retry_on_transient: true
+    retry_attempts: 3
+    retry_delay_seconds: 2
