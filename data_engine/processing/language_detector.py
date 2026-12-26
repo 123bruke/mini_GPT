@@ -68,6 +68,9 @@ COMMON_WORDS: dict[str, frozenset[str]] = {
         "የ", "የሚ", "ነው", "በ", "ከ", "ሁለት", "ት", "ዳ", "ሆናን",
         "ይህ", "ነበረ", "እና", "ነበረው", "ነበሩት", "አለ", "አሉ",
         "ጥሩ", "ከምን", "እንደ", "ከሆነ", "ስለ", "እንግዲህ", "ከዚያ",
+        "ጽሑፍ", "ልእለት", "ሀገር", "ኢትዮጵያ", "አማርኛ",
+        "እንዴት", "ነው", "ነበረ", "አሉ", "እና", "ከፍት", "ጥሩ",
+        "ድርጅት", "መንግስት", "ተፈጥሮ", "ደህና", "ከሰማይ",
     }),
     "or": frozenset({  # Afaan Oromo common words (approximate)
         "kan", "kana", "ta'a", "wwan", "fi", "hana", "geyyi",
@@ -129,6 +132,7 @@ ENGLISH_BIGRAMS: frozenset[str] = frozenset({
 AMHARIC_BIGRAMS: frozenset[str] = frozenset({
     "ከ", "በ", "የ", "ለ", "ዳ", "ሆ", "ን", "ሁ", "ለም", "ነ",
     "ጥ", "ረ", "ዲ", "ሚ", "ከም", "በቀ", "የተ", "በላ", "ለመ",
+    "ጽ", "ሃ", "ፍ", "ገ", "ዝ", "ጊ", "ጠ", "ጦ", "መ", "ህ",
 })
 
 OROMO_BIGRAMS: frozenset[str] = frozenset({

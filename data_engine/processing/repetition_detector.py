@@ -205,6 +205,7 @@ class _RepetitionAnalysis(NamedTuple):
     ratio: float
     repeated: list[Any]
     flagged: bool
+    spans: list[Any] = []  # For character repetition spans
 
 
 def _analyze_sentence_repetition(
@@ -236,6 +237,7 @@ def _analyze_sentence_repetition(
         ratio=ratio,
         repeated=repeated_sentences[:10],  # Top 10
         flagged=flagged,
+        spans=[],
     )
 
 
@@ -270,6 +272,7 @@ def _analyze_paragraph_repetition(
         ratio=ratio,
         repeated=repeated_paragraphs[:10],
         flagged=flagged,
+        spans=[],
     )
 
 
@@ -299,6 +302,7 @@ def _analyze_ngram_repetition(
         ratio=ratio,
         repeated=top_repeated,
         flagged=flagged,
+        spans=[],
     )
 
 
@@ -337,6 +341,7 @@ def _analyze_character_repetition(
         ratio=ratio,
         repeated=[],
         flagged=flagged,
+        spans=spans,
     )
 
 
@@ -367,6 +372,7 @@ def _analyze_token_repetition(
         ratio=ratio,
         repeated=top_repeated,
         flagged=flagged,
+        spans=[],
     )
 
 

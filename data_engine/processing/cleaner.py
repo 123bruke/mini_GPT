@@ -12,7 +12,7 @@ import re
 from typing import Any
 from typing import NamedTuple
 
-from .unicode_normalizer import normalize_unicode as _normalize_unicode, safe_normalize
+from .unicode_normalizer import normalize_unicode as normalize_unicode_fn, safe_normalize
 
 # ------------------------------------------------------------------
 # Configuration constants (tunable, also settable via processing.yaml)
@@ -79,10 +79,31 @@ def normalize_whitespace(
     *keep_code_indent* preserves leading spaces/tabs on lines that look like
     code (lines starting with whitespace followed by a non-word character).
     """
+    return normalize_whitespace_text(
+        text,
+        keep_code_indent=keep_code_indent,
+        max_blank_lines=max_blank_lines,
+        trim_edges=trim_edges,
+        normalize_newlines=normalize_newlines,
+    )
+
+
+def normalize_whitespace_text(
+    text: str,
+    keep_code_indent: bool = DEFAULT_WHITESPACE_KEEP_CODE_INDENT,
+    max_blank_lines: int = DEFAULT_WHITESPACE_MAX_BLANK_LINES,
+    trim_edges: bool = DEFAULT_WHITESPACE_TRIM_EDGES,
+    normalize_newlines: str = DEFAULT_WHITESPACE_NORMALIZE_NEWLINES,
+) -> str:
+    """Normalize whitespace while preserving paragraph structure and code.
+
+    *keep_code_indent* preserves leading spaces/tabs on lines that look like
+    code (lines starting with whitespace followed by a non-word character).
+    """
     if not isinstance(text, str) or not text:
         return ""
 
-    normalized = normalize_unicode(text, form="NFC", remove_control=True).text
+    normalized = normalize_unicode_fn(text, form="NFC", remove_control=True).text
 
     # Normalize line endings first.
     normalized = _normalize_line_endings(normalized, normalize_newlines)
@@ -92,7 +113,13 @@ def normalize_whitespace(
     has_code_fence = bool(re.search(r"^(```|~~~|    |    )", normalized, re.MULTILINE))
     has_pre_block = "<pre>" in normalized.lower() or "</pre>" in normalized.lower()
 
-    if has_code_fence or has_pre_block or keep_code_indent:
+    has_code = has_code_fence or has_pre_block
+    is_code = has_code or _is_code_block(normalized)
+    
+    # If keep_code_indent is False, don't preserve indentation even for code
+    preserve_indent = keep_code_indent and is_code
+    
+    if preserve_indent:
         # Keep indentation on code-like lines.
         lines = normalized.split("\n")
         processed_lines: list[str] = []
@@ -108,11 +135,10 @@ def normalize_whitespace(
                 processed_lines.append(line)
                 continue
 
-            if in_pre or has_code_fence or (
-                keep_code_indent and re.match(r"^[\t ]+", line)
-                and not line.strip().startswith(("#", "//", "/*", "*", "-"))
-                is None  # has leading whitespace
-            ):
+            if in_pre:
+                # Keep indentation on pre block lines
+                processed_lines.append(line)
+            elif has_code or _is_code_block(line):
                 # Keep indentation on code-like lines
                 processed_lines.append(line)
             else:
@@ -124,6 +150,9 @@ def normalize_whitespace(
         normalized = re.sub(r"[ \t]+", " ", normalized)
         # Collapse spaces around newlines
         normalized = re.sub(r" *\n *", "\n", normalized)
+        # Collapse multiple spaces (after newline processing)
+        while "  " in normalized:
+            normalized = re.sub(r"  ", " ", normalized)
 
     # Collapse excessive blank lines.
     normalized = _collapse_blank_lines(normalized, max_blank_lines)
@@ -260,7 +289,7 @@ def clean_text(
     cleaned = text
 
     if normalize_unicode:
-        result = _normalize_unicode(cleaned, form=unicode_form, remove_control=True)
+        result = normalize_unicode_fn(cleaned, form=unicode_form, remove_control=True)
         cleaned = result.text
         steps.append(("unicode_normalize", unicode_form))
 
@@ -269,9 +298,9 @@ def clean_text(
         steps.append(("html_clean", "strip_tags"))
 
     if normalize_whitespace:
-        cleaned = normalize_whitespace(
+        cleaned = normalize_whitespace_text(
             cleaned,
-            keep_code_indent=True,
+            keep_code_indent=DEFAULT_WHITESPACE_KEEP_CODE_INDENT,
             max_blank_lines=DEFAULT_WHITESPACE_MAX_BLANK_LINES,
             trim_edges=DEFAULT_WHITESPACE_TRIM_EDGES,
             normalize_newlines=DEFAULT_WHITESPACE_NORMALIZE_NEWLINES,
@@ -283,12 +312,8 @@ def clean_text(
 
 def _is_code_block(text: str) -> bool:
     """Return True when *text* looks like a code block."""
-    if not text or len(text) < 50:
+    if not text or len(text) < 30:
         return False
-    # High ratio of non-alphanumeric characters or code indicators
-    alpha_count = sum(c.isalpha() for c in text)
-    if alpha_count / len(text) < 0.5:
-        return True
     # Common code indicators
     code_indicators = (
         "def ", "function ", "class ", "import ", "from ", "return ",
@@ -298,7 +323,9 @@ def _is_code_block(text: str) -> bool:
         "/*", "//", "#", "`", "```", "~~~",
     )
     text_lower = text.lower()
-    return any(indicator in text_lower for indicator in code_indicators)
+    matches = sum(1 for indicator in code_indicators if indicator in text_lower)
+    # Require at least 2 indicators or high density of indicators
+    return matches >= 2 or (matches >= 1 and len(text) < 200)
 
 
 def _is_mathematical_text(text: str) -> bool:
@@ -376,9 +403,9 @@ def cleaning_report(original: str, cleaned: str, html_tags_removed: int = 0) -> 
         original_length=len(orig),
         cleaned_length=len(cln),
         characters_removed=len(orig) - len(cln),
-        unicode_normalized=normalize_unicode(orig).normalized,
+        unicode_normalized=normalize_unicode_fn(orig).normalized,
         html_tags_removed=html_tags_removed,
-        control_chars_removed=len(orig) - len(normalize_unicode(orig, remove_control=False).text),
+        control_chars_removed=len(orig) - len(normalize_unicode_fn(orig, remove_control=False).text),
         blank_lines_collapsed=orig.count("\n\n\n") if orig.count("\n\n\n") > 0 else 0,
         code_indent_preserved=_preserve_special_content(orig) or _is_code_block(orig),
         special_content_flag=_preserve_special_content(orig),

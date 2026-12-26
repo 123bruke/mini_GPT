@@ -520,8 +520,8 @@ class ProcessingPipeline:
             flags.append(f"pii_found: {pii_result.pii_count} items")
         if spam_result.is_spam:
             flags.append(f"spam_detected: {spam_result.spam_type}")
-        if pii_result.pii_policy_action:
-            flags.append(f"pii_policy: {pii_result.pii_policy_action}")
+        if pii_result.policy_action:
+            flags.append(f"pii_policy: {pii_result.policy_action}")
 
         # Document-type-specific considerations
         if document_type == "programming":
