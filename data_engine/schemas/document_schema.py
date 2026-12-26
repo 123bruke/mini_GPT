@@ -70,6 +70,7 @@ SOURCE_FIELDS = (
 CONTENT_FIELDS = (
     "title",
     "author",
+    "date",
     "language",
     "document_type",
     "topics",
@@ -170,23 +171,26 @@ class Content:
     Attributes:
         title: Document title, or None when unavailable.
         author: Author name, or None when unavailable.
+        date: Publication/collect date, or None when unavailable.
         language: Detected language code, e.g. "en", or None.
         document_type: Type of document, e.g. "article", "paper", or None.
         topics: List of topic tags, or empty list when unavailable.
     """
 
-    __slots__ = ("title", "author", "language", "document_type", "topics")
+    __slots__ = ("title", "author", "date", "language", "document_type", "topics")
 
     def __init__(
         self,
         title: str | None = None,
         author: str | None = None,
+        date: str | None = None,
         language: str | None = None,
         document_type: str | None = None,
         topics: list[str] | None = None,
     ) -> None:
         self.title = title
         self.author = author
+        self.date = date
         self.language = language
         self.document_type = document_type
         self.topics = list(topics or [])
@@ -195,6 +199,7 @@ class Content:
         return {
             "title": self.title,
             "author": self.author,
+            "date": self.date,
             "language": self.language,
             "document_type": self.document_type,
             "topics": self.topics,
@@ -210,6 +215,7 @@ class Content:
         return cls(
             title=data.get("title"),
             author=data.get("author"),
+            date=data.get("date"),
             language=data.get("language"),
             document_type=data.get("document_type"),
             topics=topics,

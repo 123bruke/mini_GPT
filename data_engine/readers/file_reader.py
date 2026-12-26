@@ -49,7 +49,10 @@ class FileReader:
                         raise ValueError(f"Invalid JSONL at {path}:{line_number}: {exc.msg}") from exc
                     if not isinstance(record, dict):
                         raise ValueError(f"Expected a JSON object at {path}:{line_number}.")
-                    yield self._normalize(record, source_info)
+                    if {"text", "source", "content", "statistics", "processing", "metadata", "schema_version"}.issubset(record):
+                        yield validate_document(record)
+                    else:
+                        yield self._normalize(record, source_info)
             return
         if suffix == ".csv":
             with path.open(encoding="utf-8-sig", newline="") as stream:

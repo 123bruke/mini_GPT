@@ -32,6 +32,8 @@ def validate_document(document: dict[str, Any] | Document) -> Document:
         raise ValueError("Document content field 'title' must be a string or null.")
     if content.get("author") is not None and not isinstance(content.get("author"), str):
         raise ValueError("Document content field 'author' must be a string or null.")
+    if content.get("date") is not None and not isinstance(content.get("date"), str):
+        raise ValueError("Document content field 'date' must be a string or null.")
     if content.get("language") is not None and not isinstance(content.get("language"), str):
         raise ValueError("Document content field 'language' must be a string or null.")
     if content.get("document_type") is not None and not isinstance(content.get("document_type"), str):

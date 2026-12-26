@@ -1,0 +1,11 @@
+Sample Notes File
+=================
+
+This is a plain text document for testing the text extraction pipeline.
+It contains multiple paragraphs and simple formatting.
+
+Paragraph two discusses data processing concepts.
+The pipeline should handle this format correctly.
+
+Paragraph three adds more test content for validation.
+End of sample notes.

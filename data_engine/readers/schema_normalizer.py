@@ -51,6 +51,7 @@ def normalize_document(
     content_block = Content(
         title=extracted["title"],
         author=extracted["author"],
+        date=extracted["date"],
         language=None,
         document_type=None,
         topics=[],

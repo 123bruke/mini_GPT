@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Sample Articles Feed</title>
+  <entry>
+    <title>First Sample Article</title>
+    <author>Article Author One</author>
+    <published>2026-04-01</published>
+    <summary>This is the first sample article for testing XML parsing.</summary>
+  </entry>
+  <entry>
+    <title>Second Sample Article</title>
+    <author>Article Author Two</author>
+    <published>2026-04-02</published>
+    <summary>This is the second sample article demonstrating feed parsing.</summary>
+  </entry>
+  <entry>
+    <title>Third Sample Article</title>
+    <author>Article Author Three</author>
+    <published>2026-04-03</published>
+    <summary>This is the third sample article for pipeline validation.</summary>
+  </entry>
+</feed>

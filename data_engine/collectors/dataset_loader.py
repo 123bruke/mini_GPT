@@ -167,7 +167,7 @@ def collect(
             for record in records:
                 if not isinstance(record, dict):
                     raise ValueError(f"Source {source_id!r} produced a non-object record.")
-                if {"text", "source", "title", "author", "date", "license", "metadata"}.issubset(record):
+                if {"text", "source", "content", "statistics", "processing", "metadata", "schema_version"}.issubset(record):
                     document = record
                 else:
                     document = normalize_document(record, collection_source)
