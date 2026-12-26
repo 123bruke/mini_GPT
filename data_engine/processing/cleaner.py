@@ -160,6 +160,9 @@ def normalize_whitespace_text(
     if trim_edges:
         normalized = _strip_leading_trailing_wspace(normalized)
 
+    # Fix punctuation spacing: remove space before punctuation
+    normalized = re.sub(r' ([.,!?;:])', r'\1', normalized)
+
     return normalized
 
 
@@ -367,18 +370,36 @@ def _is_cjk_char(c: str) -> bool:
     )
 
 
-def clean_document(document: dict[str, Any], text_field: str = "text") -> dict[str, Any]:
-    """Clean a document dict, returning a new dict with cleaned text."""
+def clean_document(document: dict[str, Any] | object, text_field: str = "text") -> dict[str, Any]:
+    """Clean a document dict or Document object, returning a new dict with cleaned text."""
+    # Handle Document objects (from schemas.document_schema)
+    if hasattr(document, 'to_dict'):
+        document = document.to_dict()
+    elif not isinstance(document, dict):
+        try:
+            document = dict(document)
+        except (TypeError, ValueError):
+            return {"text": "", "metadata": {"cleaning_error": "cannot_convert_to_dict"}}
+    
     cleaned = dict(document)
     original_text = document.get(text_field, "")
     if isinstance(original_text, str):
         cleaned[text_field] = clean_text(original_text)
-        # Store provenance
-        cleaned.setdefault("metadata", {})
-        cleaned["metadata"]["cleaning_applied"] = True
-        cleaned["metadata"]["cleaning_steps"] = ["unicode_normalize", "whitespace_normalize"]
-        if _preserve_special_content(original_text):
-            cleaned["metadata"]["special_content_preserved"] = True
+    
+    # Ensure required fields exist (fill with defaults if missing)
+    cleaned.setdefault("schema_version", "1.0.0")
+    cleaned.setdefault("document_id", "doc-" + str(hash(str(cleaned))))
+    cleaned.setdefault("source", {"source_id": "unknown", "source_name": "unknown", "source_type": "dataset", "source_url": "", "license": "unknown", "collected_at": ""})
+    cleaned.setdefault("content", {"title": None, "author": None, "language": None, "document_type": None, "topics": []})
+    cleaned.setdefault("statistics", {"word_count": None, "character_count": None, "paragraph_count": None})
+    cleaned.setdefault("processing", {"pipeline_version": "1.0.0", "processed_at": "", "extraction_method": "cleaner"})
+    cleaned.setdefault("metadata", {})
+    
+    # Store provenance
+    cleaned["metadata"]["cleaning_applied"] = True
+    cleaned["metadata"]["cleaning_steps"] = ["unicode_normalize", "whitespace_normalize"]
+    if _preserve_special_content(original_text):
+        cleaned["metadata"]["special_content_preserved"] = True
     return cleaned
 
 

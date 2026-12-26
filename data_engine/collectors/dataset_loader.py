@@ -171,12 +171,28 @@ def collect(
                     document = record
                 else:
                     document = normalize_document(record, collection_source)
-                document = validate_document(clean_document(document))
+                # Convert Document objects to dicts for cleaner
+                if hasattr(document, 'as_dict'):
+                    document = document.as_dict()
+                elif not isinstance(document, dict):
+                    document = dict(document)
+                cleaned = clean_document(document)
+                # Ensure required fields are present (in case cleaner didn't add them)
+                if isinstance(cleaned, dict):
+                    cleaned.setdefault("schema_version", "1.0.0")
+                    cleaned.setdefault("document_id", "doc-" + str(hash(str(cleaned))))
+                    cleaned.setdefault("source", {"source_id": "unknown", "source_name": "unknown", "source_type": "dataset", "source_url": "", "license": "unknown", "collected_at": ""})
+                    cleaned.setdefault("content", {"title": None, "author": None, "language": None, "document_type": None, "topics": []})
+                    cleaned.setdefault("statistics", {"word_count": None, "character_count": None, "paragraph_count": None})
+                    cleaned.setdefault("processing", {"pipeline_version": "1.0.0", "processed_at": "", "extraction_method": "cleaner"})
+                    cleaned.setdefault("metadata", {})
+                    document = validate_document(cleaned)
                 examined += 1
                 if limit and examined > limit:
                     break
                 if storage.add(document):
                     added += 1
+                    print(f"Added doc: text={repr(document.get('text', ''))}")  # debug
             storage.commit()
             storage.export_jsonl()
         except Exception:
