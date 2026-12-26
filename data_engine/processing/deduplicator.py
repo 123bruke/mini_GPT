@@ -19,6 +19,7 @@ class Deduplicator:
     def is_duplicate(self, text: str) -> bool:
         digest = content_hash(text)
         if digest in self._seen:
+            # streaming progress 
             return True
         self._seen.add(digest)
         return False
