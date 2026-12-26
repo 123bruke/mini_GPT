@@ -34,7 +34,8 @@ class PdfExtractor(BaseExtractor):
         meta = dict(source_metadata or {})
         meta["extraction_method"] = "pdf"
         try:
-            reader = PdfReader(io.BytesIO(payload))
+            from io import BytesIO
+            reader = PdfReader(BytesIO(payload))
         except Exception as exc:
             raise ValueError(f"Could not parse PDF: {exc}") from exc
 

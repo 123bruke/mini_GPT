@@ -51,4 +51,5 @@ class JsonlExtractor(BaseExtractor):
                 source_metadata=meta,
             ):
                 record.metadata["jsonl_line"] = line_no
+                record.extraction_method = "jsonl"
                 yield record

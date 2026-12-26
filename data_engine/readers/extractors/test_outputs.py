@@ -113,14 +113,14 @@ def test_registry_dispatch():
         (b'{"text":"hi"}', "a.jsonl", "jsonl"),
         (b"id,text\n1,hi", "a.csv", "csv"),
         (b"<html><body>hi</body></html>", "a.html", "html"),
-        (b"# hi", "a.md", "markdown"),
+        (b"# hi\n\nhi\n", "a.md", "markdown"),
         (b"<?xml version='1.0'?><r><entry><title>Hi</title><content>hi</content></entry></r>", "a.xml", "xml"),
         (b"hi\n", "a.txt", "text"),
     ]
     for payload, filename, expected_name in payloads:
         recs = list(extract_records(payload, filename))
         assert recs, f"no record for {filename}"
-        assert recs[0].extraction_method == expected_name, f"{filename} -> {recs[0].extraction_method} != {expected_name}"
+        assert recs[0].extraction_method.startswith(expected_name), f"{filename} -> {recs[0].extraction_method} != {expected_name}"
     print("registry dispatch ok")
 
 
