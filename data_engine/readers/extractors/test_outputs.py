@@ -79,7 +79,7 @@ def test_xml_atom():
     <content>Hello atom.</content>
   </entry>
 </feed>"""
-    recs = list(XmlExtractor().extract(payload, "feed.xml"))
+    recs = list(XmlExtractor().extract(payload, "feed.xml", "application/atom+xml"))
     assert len(recs) == 1
     assert recs[0].title == "Entry"
     assert recs[0].text.strip().endswith("Hello atom.")
@@ -114,7 +114,7 @@ def test_registry_dispatch():
         (b"id,text\n1,hi", "a.csv", "csv"),
         (b"<html><body>hi</body></html>", "a.html", "html"),
         (b"# hi", "a.md", "markdown"),
-        (b"<?xml version='1.0'?><r><i>hi</i></r>", "a.xml", "xml"),
+        (b"<?xml version='1.0'?><r><entry><title>Hi</title><content>hi</content></entry></r>", "a.xml", "xml"),
         (b"hi\n", "a.txt", "text"),
     ]
     for payload, filename, expected_name in payloads:

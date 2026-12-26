@@ -36,6 +36,15 @@ class XmlExtractor(BaseExtractor):
         except (ET.ParseError, UnicodeDecodeError) as exc:
             raise ValueError(f"Invalid XML payload: {exc}") from exc
 
+        # If the content type says Atom, prefer Atom entry parsing.
+        ct = (content_type or "").lower()
+        if "atom" in ct:
+            yield from self._extract_atom(root, meta)
+            return
+        if "rss" in ct:
+            yield from self._extract_rss(root, meta)
+            return
+
         ns = "{http://www.w3.org/2005/Atom}"
         items: list[dict[str, Any]] = []
 
