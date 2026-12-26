@@ -16,19 +16,29 @@ Schema contract:
 from __future__ import annotations
 
 from .document_schema import (
+    CONTENT_FIELDS,
     DOCUMENT_FIELDS,
-    OPTIONAL_FIELDS,
-    REQUIRED_FIELDS,
+    PROCESSING_FIELDS,
+    SCHEMA_VERSION,
     SOURCE_FIELDS,
+    STATISTICS_FIELDS,
+    Content,
     Document,
-    SourceMetadata,
+    Processing,
+    Source,
+    Statistics,
 )
 
 __all__ = (
+    "CONTENT_FIELDS",
     "DOCUMENT_FIELDS",
-    "OPTIONAL_FIELDS",
-    "REQUIRED_FIELDS",
+    "PROCESSING_FIELDS",
+    "SCHEMA_VERSION",
     "SOURCE_FIELDS",
+    "STATISTICS_FIELDS",
+    "Content",
     "Document",
-    "SourceMetadata",
+    "Processing",
+    "Source",
+    "Statistics",
 )
