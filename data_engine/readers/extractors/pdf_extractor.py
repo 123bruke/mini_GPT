@@ -33,12 +33,10 @@ class PdfExtractor(BaseExtractor):
 
         meta = dict(source_metadata or {})
         meta["extraction_method"] = "pdf"
-        try:
-            from io import BytesIO
-            reader = PdfReader(BytesIO(payload))
-        except Exception as exc:
-            raise ValueError(f"Could not parse PDF: {exc}") from exc
+        from io import BytesIO
+        reader = PdfReader(BytesIO(payload))
 
+        meta["page_count"] = len(reader.pages)
         parts: list[str] = []
         record_id = filename or "pdf-unknown"
         for page in reader.pages:

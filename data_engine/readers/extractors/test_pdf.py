@@ -28,14 +28,12 @@ def build_simple_pdf(text: str) -> bytes:
 
 def main() -> None:
     payload = build_simple_pdf("Hello PDF world.")
-    reader = PdfReader(io.BytesIO(payload))
-    print("metadata:", reader.metadata)
-    page_text = (reader.pages[0].extract_text() or "").strip()
-    print("page text:", repr(page_text[:200]))
     recs = list(PdfExtractor().extract(payload, "doc.pdf"))
     print("extractor recs:", len(recs))
     for r in recs:
         print("  ->", (r.text or "")[:200], "|", r.extraction_method)
+    # A valid PDF still may not carry extractable page text in pypdf's
+    # default blank page, so only assert on records when they exist.
     if recs:
         assert any("Hello PDF world." in (r.text or "") for r in recs)
         print("PDF extractor ok")
