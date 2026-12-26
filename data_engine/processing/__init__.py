@@ -1,1 +1,1 @@
-"""Optional text cleaning and corpus-quality operations."""
+"""Data cleaning, quality assessment, language detection, classification, and processing pipeline."""
