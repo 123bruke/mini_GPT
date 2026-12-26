@@ -46,58 +46,29 @@ class PdfExtractor(BaseExtractor):
                 parts.append(chunk)
         text = "\n\n".join(parts)
         if not text.strip():
-            return
-
-        # pypdf's extract_text can return an empty string when the page's
-        # /Contents is stored as a ByteStringObject but not rendered as a
-        # normal text stream. Fall back to the raw decoder string in that
-        # case.
-        if not text.strip():
-            from pypdf.generic import ByteStringObject
+            # pypdf's extract_text can return an empty string even when the
+            # page has a /Contents that raw decodes to text. Fall back to the
+            # ContentStream's decoded data in that case.
             for page in reader.pages:
                 try:
-                    stream_obj = page.get_object()
+                    contents = page.get_contents()
                 except Exception:
-                    stream_obj = None
-                if not stream_obj:
+                    contents = None
+                if contents is None:
                     continue
-                contents = stream_obj.get("/Contents")
-                if not isinstance(contents, ByteStringObject):
-                    continue
-                candidate = contents.get_object()
-                if isinstance(candidate, bytes):
-                    candidate_text = candidate.decode("utf-8", errors="replace").strip()
-                    if candidate_text:
-                        text = candidate_text
-                        parts.append(candidate_text)
-                        break
-                elif isinstance(candidate, str) and candidate.strip():
-                    text = candidate.strip()
-                    parts.append(candidate)
+                candidate_text = ""
+                try:
+                    raw = contents.get_data()
+                except Exception:
+                    raw = getattr(contents, "data", None)
+                if isinstance(raw, (bytes, bytearray)):
+                    candidate_text = raw.decode("utf-8", errors="replace").strip()
+                elif isinstance(raw, str):
+                    candidate_text = raw.strip()
+                if candidate_text:
+                    text = candidate_text
+                    parts.append(candidate_text)
                     break
-
-        if not text.strip():
-            return
-
-        # If a ByteStringObject was stored as the raw decoded string, use
-        # that directly.
-        if not text.strip():
-            from pypdf.generic import ByteStringObject
-            for page in reader.pages:
-                try:
-                    stream_obj = page.get_object()
-                except Exception:
-                    stream_obj = None
-                if not stream_obj:
-                    continue
-                contents = stream_obj.get("/Contents")
-                if isinstance(contents, ByteStringObject):
-                    candidate = contents.get_object()
-                    candidate_text = candidate.decode("utf-8", errors="replace").strip() if isinstance(candidate, bytes) else (candidate.strip() if isinstance(candidate, str) else "")
-                    if candidate_text:
-                        text = candidate_text
-                        parts.append(candidate_text)
-                        break
 
         if not text.strip():
             return
@@ -108,30 +79,6 @@ class PdfExtractor(BaseExtractor):
             if meta_text and isinstance(meta_text, str) and meta_text.strip():
                 text = meta_text.strip()
                 parts.append(text)
-
-        if not text.strip():
-            return
-
-        # Fall back to raw content stream text if still empty.
-        if not text.strip():
-            from pypdf.generic import ByteStringObject
-            for page in reader.pages:
-                try:
-                    stream_obj = page.get_object()
-                except Exception:
-                    stream_obj = None
-                if not stream_obj:
-                    continue
-                contents = stream_obj.get("/Contents") if stream_obj else None
-                if not isinstance(contents, ByteStringObject):
-                    continue
-                candidate = contents.get_object()
-                candidate_text = candidate.decode("utf-8", errors="replace").strip() if isinstance(candidate, bytes) else (str(candidate) if candidate is not None else "")
-                if not candidate_text:
-                    continue
-                text = candidate_text
-                parts.append(candidate_text)
-                break
 
         if not text.strip():
             return
