@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..schemas.document_schema import DOCUMENT_FIELDS, SOURCE_FIELDS, Document
+from ..schemas.document_schema import CONTENT_FIELDS, DOCUMENT_FIELDS, SOURCE_FIELDS, Document
 from .text_extractor import normalize_text
 
 
-def validate_document(document: dict[str, Any]) -> Document:
+def validate_document(document: dict[str, Any] | Document) -> Document:
+    if isinstance(document, Document):
+        document = document.as_dict()
     missing = DOCUMENT_FIELDS.difference(document)
     if missing:
         raise ValueError(f"Document is missing fields: {', '.join(sorted(missing))}.")
     if not isinstance(document["text"], str) or not normalize_text(document["text"]):
         raise ValueError("Document 'text' must be a non-empty string.")
+
     source = document["source"]
     if not isinstance(source, dict):
         raise ValueError("Document 'source' must be an object.")
@@ -21,11 +24,41 @@ def validate_document(document: dict[str, Any]) -> Document:
         value = source.get(field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"Document source field {field!r} must be a non-empty string.")
-    for field in ("title", "author", "date"):
-        if document[field] is not None and not isinstance(document[field], str):
-            raise ValueError(f"Document field {field!r} must be a string or null.")
-    if not isinstance(document["license"], str):
-        raise ValueError("Document 'license' must be a string.")
+
+    content = document["content"]
+    if not isinstance(content, dict):
+        raise ValueError("Document 'content' must be an object.")
+    if content.get("title") is not None and not isinstance(content.get("title"), str):
+        raise ValueError("Document content field 'title' must be a string or null.")
+    if content.get("author") is not None and not isinstance(content.get("author"), str):
+        raise ValueError("Document content field 'author' must be a string or null.")
+    if content.get("language") is not None and not isinstance(content.get("language"), str):
+        raise ValueError("Document content field 'language' must be a string or null.")
+    if content.get("document_type") is not None and not isinstance(content.get("document_type"), str):
+        raise ValueError("Document content field 'document_type' must be a string or null.")
+    if not isinstance(content.get("topics"), list):
+        raise ValueError("Document content field 'topics' must be a list.")
+
+    statistics = document["statistics"]
+    if not isinstance(statistics, dict):
+        raise ValueError("Document 'statistics' must be an object.")
+    for field in ("word_count", "character_count", "paragraph_count"):
+        value = statistics.get(field)
+        if value is not None and not isinstance(value, int):
+            raise ValueError(f"Document statistics field {field!r} must be an integer or null.")
+
+    processing = document["processing"]
+    if not isinstance(processing, dict):
+        raise ValueError("Document 'processing' must be an object.")
+    for field in ("pipeline_version", "processed_at", "extraction_method"):
+        value = processing.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Document processing field {field!r} must be a non-empty string.")
+
     if not isinstance(document["metadata"], dict):
         raise ValueError("Document 'metadata' must be an object.")
+
+    if not isinstance(document["schema_version"], str) or not document["schema_version"].strip():
+        raise ValueError("Document 'schema_version' must be a non-empty string.")
+
     return document  # type: ignore[return-value]

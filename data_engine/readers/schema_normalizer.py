@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from ..schemas.document_schema import Document
+from ..schemas.document_schema import Content, Document, Processing, Source, Statistics
 from .metadata_extractor import extract_metadata
 from .text_extractor import CONTENT_FIELDS, extract_text
 
@@ -40,19 +40,38 @@ def normalize_document(
             if str(key).lower() not in CONTENT_FIELDS and str(key).lower() != "metadata"
         }
     )
-    return {
-        "text": extract_text(record),
-        "source": {
-            "id": str(source.get("id") or "unknown"),
-            "name": str(source.get("name") or source.get("id") or "unknown"),
-            "url": source_url,
-            "collected_at": str(source.get("collected_at") or datetime.now(timezone.utc).isoformat()),
-            "license": license_value,
-        },
-        "title": extracted["title"],
-        "author": extracted["author"],
-        "date": extracted["date"],
-        "license": license_value,
-        "metadata": _json_safe(output_metadata),
-    }
+    source_block = Source(
+        source_id=str(source.get("source_id") or source.get("id") or "unknown"),
+        source_name=str(source.get("source_name") or source.get("name") or source.get("source_id") or "unknown"),
+        source_type=str(source.get("source_type") or source.get("type") or "unknown"),
+        source_url=source_url,
+        license=license_value,
+        collected_at=str(source.get("collected_at") or datetime.now(timezone.utc).isoformat()),
+    )
+    content_block = Content(
+        title=extracted["title"],
+        author=extracted["author"],
+        language=None,
+        document_type=None,
+        topics=[],
+    )
+    text = extract_text(record)
+    statistics_block = Statistics(
+        word_count=len(text.split()) if text else None,
+        character_count=len(text) if text else None,
+        paragraph_count=text.count("\n\n") + 1 if text else None,
+    )
+    processing_block = Processing(
+        pipeline_version="1.0.0",
+        processed_at=datetime.now(timezone.utc).isoformat(),
+        extraction_method="normalizer",
+    )
+    return Document(
+        text=text,
+        source=source_block,
+        content=content_block,
+        statistics=statistics_block,
+        processing=processing_block,
+        metadata=_json_safe(output_metadata),
+    )
 

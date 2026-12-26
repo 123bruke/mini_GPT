@@ -32,12 +32,12 @@ class DataReaderTests(unittest.TestCase):
         raw_record = next(data_reader.parse_payload(payload))
         document = data_reader.SchemaNormalizer.normalize(raw_record, {"id": "web"})
         data_reader.DocumentValidator.validate(document)
-        self.assertEqual(document["title"], "Page title")
-        self.assertEqual(document["author"], "A. Writer")
-        self.assertEqual(document["date"], "2026-01-02")
-        self.assertEqual(document["license"], "CC-BY")
-        self.assertIn("Readable page text.", document["text"])
-        self.assertNotIn("discard this", document["text"])
+        doc = document.as_dict() if hasattr(document, "as_dict") else document
+        self.assertEqual(doc["content"]["title"], "Page title")
+        self.assertEqual(doc["content"]["author"], "A. Writer")
+        self.assertEqual(doc["source"]["license"], "CC-BY")
+        self.assertIn("Readable page text.", doc["text"])
+        self.assertNotIn("discard this", doc["text"])
 
     def test_reads_csv_and_xml_into_the_same_schema(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -56,13 +56,16 @@ class DataReaderTests(unittest.TestCase):
         xml_record = next(data_reader.parse_payload(xml_payload, "application/atom+xml"))
         xml_document = data_reader.SchemaNormalizer.normalize(xml_record, {"id": "feed"})
 
-        self.assertEqual(csv_document["title"], "A title")
-        self.assertEqual(csv_document["author"], "Writer")
-        self.assertEqual(csv_document["license"], "CC-BY")
-        self.assertEqual(xml_document["title"], "Feed title")
-        self.assertEqual(xml_document["author"], "Feed author")
-        self.assertEqual(xml_document["date"], "2026-01-04")
-        self.assertEqual(xml_document["text"], "Feed title Feed description")
+        csv_doc = csv_document.as_dict() if hasattr(csv_document, "as_dict") else csv_document
+        xml_doc = xml_document.as_dict() if hasattr(xml_document, "as_dict") else xml_document
+
+        self.assertEqual(csv_doc["content"]["title"], "A title")
+        self.assertEqual(csv_doc["content"]["author"], "Writer")
+        self.assertEqual(csv_doc["source"]["license"], "CC-BY")
+        self.assertEqual(xml_doc["content"]["title"], "Feed title")
+        self.assertEqual(xml_doc["content"]["author"], "Feed author")
+        self.assertEqual(xml_doc["content"]["date"], "2026-01-04")
+        self.assertEqual(xml_doc["text"], "Feed title Feed description")
 
     def test_reads_json_shapes_and_rejects_invalid_documents(self):
         payload = json.dumps(
@@ -74,8 +77,12 @@ class DataReaderTests(unittest.TestCase):
             for record in records
         ]
 
-        self.assertEqual([document["title"] for document in documents], ["First", "Second"])
-        self.assertTrue(all(document["license"] == "unknown" for document in documents))
+        doc_dicts = [
+            doc.as_dict() if hasattr(doc, "as_dict") else doc
+            for doc in documents
+        ]
+        self.assertEqual([d["content"]["title"] for d in doc_dicts], ["First", "Second"])
+        self.assertTrue(all(d["source"]["license"] == "unknown" for d in doc_dicts))
         self.assertEqual(
             data_reader.TextExtractor.extract(
                 {"content": "<p>Formatted <b>HTML</b>.</p><script>not text</script>"}
@@ -86,16 +93,39 @@ class DataReaderTests(unittest.TestCase):
             data_reader.DocumentValidator.validate(
                 {
                     "text": " ",
-                    "source": {"id": "id", "name": "name", "url": "url", "collected_at": "now", "license": "unknown"},
-                    "title": None,
-                    "author": None,
-                    "date": None,
-                    "license": "unknown",
+                    "schema_version": "1.0.0",
+                    "document_id": "doc-1",
+                    "source": {
+                        "source_id": "id",
+                        "source_name": "name",
+                        "source_type": "dataset",
+                        "source_url": "url",
+                        "license": "unknown",
+                        "collected_at": "now",
+                    },
+                    "content": {
+                        "title": None,
+                        "author": None,
+                        "language": None,
+                        "document_type": None,
+                        "topics": [],
+                    },
+                    "statistics": {
+                        "word_count": None,
+                        "character_count": None,
+                        "paragraph_count": None,
+                    },
+                    "processing": {
+                        "pipeline_version": "1.0.0",
+                        "processed_at": "2026-01-01T00:00:00",
+                        "extraction_method": "normalizer",
+                    },
                     "metadata": {},
                 }
             )
-        invalid_document = dict(documents[0])
-        invalid_document["title"] = 42
+        invalid_document = dict(doc_dicts[0])
+        invalid_document["content"] = dict(invalid_document["content"])
+        invalid_document["content"]["title"] = 42
         with self.assertRaisesRegex(ValueError, "string or null"):
             data_reader.DocumentValidator.validate(invalid_document)
 
@@ -162,8 +192,8 @@ class DataReaderTests(unittest.TestCase):
             )
 
         self.assertEqual(document["text"], "Story title Story body")
-        self.assertEqual(document["source"]["id"], "sample")
-        self.assertEqual(document["author"], "Writer")
+        self.assertEqual(document["source"]["source_id"], "sample")
+        self.assertEqual(document["content"]["author"], "Writer")
         self.assertTrue(document["source"]["collected_at"])
 
     def test_api_pagination_and_robots_aware_site_crawl(self):
@@ -241,10 +271,10 @@ class DataReaderTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(document["text"], "Sample Training text.")
-        self.assertEqual(document["title"], "Sample")
-        self.assertEqual(document["author"], "Writer")
-        self.assertEqual(document["license"], "CC-BY")
-        self.assertEqual(document["source"]["id"], "local-file")
+        self.assertEqual(document["content"]["title"], "Sample")
+        self.assertEqual(document["content"]["author"], "Writer")
+        self.assertEqual(document["source"]["license"], "CC-BY")
+        self.assertEqual(document["source"]["source_id"], "local-file")
 
 
 if __name__ == "__main__":

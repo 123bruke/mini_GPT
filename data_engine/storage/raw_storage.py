@@ -87,7 +87,7 @@ def load_documents(path: Path) -> Iterator[dict[str, Any]]:
             if not isinstance(record, dict):
                 raise ValueError(f"Expected a JSON object at {path}:{line_number}.")
             source = record.get("source") if isinstance(record.get("source"), dict) else {}
-            if not {"text", "source", "title", "author", "date", "license", "metadata"}.issubset(record):
+            if not {"text", "source", "content", "statistics", "processing", "metadata", "schema_version"}.issubset(record):
                 record = normalize_document(record, source)
             try:
                 yield validate_document(record)
