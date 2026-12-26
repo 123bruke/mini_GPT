@@ -12,7 +12,7 @@ import re
 from typing import Any
 from typing import NamedTuple
 
-from .unicode_normalizer import normalize_unicode, safe_normalize
+from .unicode_normalizer import normalize_unicode as _normalize_unicode, safe_normalize
 
 # ------------------------------------------------------------------
 # Configuration constants (tunable, also settable via processing.yaml)
@@ -260,7 +260,7 @@ def clean_text(
     cleaned = text
 
     if normalize_unicode:
-        result = normalize_unicode(cleaned, form=unicode_form, remove_control=True)
+        result = _normalize_unicode(cleaned, form=unicode_form, remove_control=True)
         cleaned = result.text
         steps.append(("unicode_normalize", unicode_form))
 

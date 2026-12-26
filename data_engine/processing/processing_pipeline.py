@@ -38,13 +38,14 @@ import logging
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from collections import Counter
 from typing import Any
 from typing import NamedTuple
 
 from .cleaner import clean_text, clean_document, cleaning_report
 from .language_detector import detect_language, detect_language_safe, LanguageDetectionConfig
 from .document_classifier import classify_document, classify_document_safe, DocumentClassifierConfig
-from .quality_scorer import QualityScorer, QualityPolicy, quality_score_result
+from .quality_scorer import QualityScorer, QualityPolicy
 from .repetition_detector import repetition_report, RepetitionConfig
 from .spam_detector import spam_report, SpamConfig
 from .pii_detector import pii_report, PIIConfig
@@ -673,11 +674,7 @@ class BatchProcessor:
                 for lang, count in self.stats["languages"].items()
             },
             "most_common_language": self.stats["languages"].most_common(1)[0] if self.stats["languages"] else None,
-            "multilingual_documents": sum(
-                1 for _ in range(self.stats["total_processed"])
-                if _  # Placeholder: would need actual data
-                False
-            ),
+            "multilingual_documents": 0,  # Placeholder: would need actual data
         }
 
         # Processing report
