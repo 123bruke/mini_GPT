@@ -1,0 +1,132 @@
+# Language detection configuration.
+# Controls behavior of the language detection engine.
+
+language:
+  # General settings
+  settings:
+    # Minimum text length for reliable detection (characters)
+    min_text_length: 20
+
+    # Text length below which special short-document heuristics apply
+    short_document_threshold: 100
+
+    # Minimum confidence to report a "known" language
+    confidence_threshold: 0.3
+
+    # For multilingual detection: minimum ratio of secondary script chars
+    multilingual_threshold: 0.2
+
+    # Maximum secondary languages to report
+    max_secondary_languages: 3
+
+  # Analysis methods (enable/disable independently)
+  methods:
+    # Script-based analysis (fast, always enabled)
+    script_analysis: true
+
+    # Word-based analysis (common word frequency)
+    word_analysis: true
+
+    # N-gram based analysis (character bigram/trigram frequency)
+    ngram_analysis: true
+
+  # Supported languages and their weight/priority
+  supported_languages:
+    # Primary target languages
+    - code: "en"
+      name: "English"
+      priority: 1.0
+      word_list: "built-in"
+      ngram_model: "built-in"
+
+    - code: "am"
+      name: "Amharic"
+      priority: 1.0
+      word_list: "built-in"
+      ngram_model: "built-in"
+      script: "Ethiopic"
+
+    - code: "or"
+      name: "Afaan Oromo"
+      priority: 1.0
+      word_list: "built-in"
+      ngram_model: "built-in"
+      script: "Ethiopic"
+
+    # Additional supported languages (script-based detection)
+    - code: "ar"
+      name: "Arabic"
+      priority: 0.8
+      script: "Arabic"
+
+    - code: "he"
+      name: "Hebrew"
+      priority: 0.8
+      script: "Hebrew"
+
+    - code: "hi"
+      name: "Hindi (Devanagari)"
+      priority: 0.8
+      script: "Devanagari"
+
+    - code: "bn"
+      name: "Bengali"
+      priority: 0.8
+      script: "Bengali"
+
+    - code: "th"
+      name: "Thai"
+      priority: 0.8
+      script: "Thai"
+
+    - code: "ja"
+      name: "Japanese"
+      priority: 0.8
+      script: "Hiragana+Kanji"
+
+    - code: "ko"
+      name: "Korean"
+      priority: 0.8
+      script: "Hangul"
+
+    - code: "ru"
+      name: "Russian"
+      priority: 0.8
+      script: "Cyrillic"
+
+    - code: "zh"
+      name: "Chinese"
+      priority: 0.8
+      script: "CJK Unified"
+
+    - code: "el"
+      name: "Greek"
+      priority: 0.8
+      script: "Greek"
+
+  # Policy for multilingual documents
+  multilingual_policy: "detect_and_report"
+  # Options:
+  # - "accept": Accept multilingual documents
+  # - "flag": Flag for review
+  # - "reject": Reject multilingual documents
+  # - "detect_and_report": Detect and add metadata (default)
+
+  # Short document handling
+  short_document_policy: "detect_with_lower_confidence"
+  # Options:
+  # - "detect_with_lower_confidence": Attempt detection, report lower confidence
+  # - "require_minimum_length": Reject if too short for detection
+  # - "flag_for_manual_review": Flag for manual review
+
+  # Fallback for undetected languages
+  unknown_language_code: "und"
+  unknown_language_label: "Unknown"
+
+  # Debug/tuning
+  debug:
+    # Enable detailed language hints in output
+    include_language_hints: false
+
+    # Log language detection for debugging
+    log_detections: false

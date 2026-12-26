@@ -1,63 +1,231 @@
-# Document quality thresholds and filters.
-# The pipeline uses these to keep only high-quality documents.
+# Document quality configuration.
+# Controls quality assessment, scoring, and filtering behavior.
 
 quality:
-  # Text length filters.
+  # Scoring weights (must sum to 1.0)
+  weights:
+    length: 0.20
+    readability: 0.20
+    diversity: 0.20
+    character_quality: 0.15
+    structural_quality: 0.15
+    metadata: 0.10
+
+  # Decision thresholds
+  thresholds:
+    accept: 0.80      # Score >= this: accept
+    review: 0.60      # Score >= this and < accept: review
+    # Below review: reject or quarantine
+
+  # Document-type-specific thresholds (optional)
+  type_thresholds:
+    # Override accept threshold for specific types
+    programming: 0.70   # Code can be high-quality even with moderate scores
+    scientific: 0.75    # Scientific docs may have unusual patterns
+    story: 0.75         # Stories benefit from narrative flow
+    educational: 0.75   # Educational content needs clarity
+    conversation: 0.70  # Conversations can be short
+
+  # Length constraints
   text:
     min_word_count: 10
     max_word_count: 500000
     min_character_count: 50
     max_character_count: 1000000
     min_paragraph_count: 1
+
+    # Empty text phrases to avoid (treated as quality issues)
     empty_text_phrases_to_avoid:
       - "no content"
       - "lorem ipsum"
       - "placeholder"
       - "sample text"
+      - "test content"
+      - "dummy text"
 
-  # Language filter (keep only these languages if detector is active).
-  language:
-    enabled: true
-    allowed_languages:
-      - "en"
-      - "es"
-      - "fr"
-      - "de"
-      - "ja"
-      - "zh"
-    default_language: "en"
-    fallback_on_unknown: false
+  # Repetition detection thresholds
+  repetition:
+    # Sentence repetition (ratio of repeated sentences to total)
+    sentence_threshold: 0.20
 
-  # Duplicate detection.
-  deduplication:
-    enabled: true
-    method: "minhash"
-    similarity_threshold: 0.85
-    bloom_filter_size: 1000000
-    cache_file: "../data/cache/dedup_cache.bin"
+    # Paragraph repetition
+    paragraph_threshold: 0.30
 
-  # Content safety (simple heuristics).
-  safety:
-    enabled: true
-    block_toxic_keywords: []
-    min_ratio_alphanumeric: 0.5
-    max_ratio_punctuation: 0.5
-    skip_boilerplate: true
-    boilerplate_patterns:
+    # N-gram repetition
+    ngram_threshold: 0.15
+
+    # Character repetition (consecutive identical chars)
+    character_threshold: 0.10
+
+    # Token (word) repetition
+    token_threshold: 0.25
+
+    # N-gram settings
+    ngram_size: 3          # Trigram by default
+    ngram_min_count: 3     # Minimum count to consider "repeated"
+
+    # Minimum text length for repetition analysis
+    min_text_length: 50
+
+  # Spam detection thresholds
+  spam:
+    spam_score_threshold: 0.50   # Above this: flagged as spam
+    boilerplate_score_threshold: 0.60
+
+    # Link density (ratio of link chars to total chars)
+    max_link_density: 0.30       # > 30% links is suspicious
+
+    # Keyword stuffing (repetition of single words)
+    keyword_stuffing_threshold: 0.15
+
+    # Spam keyword list (compiled into detector)
+    # Common spam/advertising keywords
+    spam_keywords:
+      - "click here"
+      - "buy now"
+      - "order now"
+      - "free"
+      - "limited time"
+      - "act now"
+      - "don't miss"
+      - "exclusive"
+      - "special offer"
+      - "discount"
+      - "save big"
+      - "best price"
+      - "cheap"
+      - "deal"
+      - "promo"
+      - "coupon"
+      - "subscribe"
+      - "win"
+      - "prize"
+      - "contest"
+      - "giveaway"
+      - "earn money"
+      - "make money"
+      - "guaranteed"
+      - "risk-free"
+      - "no credit card"
+      - "instant"
+      - "incredible"
+      - "shocking"
+      - "casino"
+      - "gambling"
+      - "pharmacy"
+      - "medication"
+      - "prescription"
+      - "viagra"
+      - "cialis"
+      - "weight loss"
+      - "diet pill"
+      - "crypto"
+      - "bitcoin"
+      - "investment"
+      - "trading"
+      - "forex"
+
+  # Boilerplate detection patterns
+  boilerplate:
+    # Common website boilerplate patterns
+    patterns:
       - "<meta name=\"viewport\""
-      - "<!DOCTYPE"
+      - "<!DOCTYPE html"
       - "</html>"
+      - "<header"
+      - "<footer"
+      - "<nav"
+      - "cookie notice"
+      - "cookie consent"
+      - "privacy policy"
+      - "terms of service"
+      - "all rights reserved"
+      - "copyright"
+      - "powered by"
+      - "site map"
+      - "contact us"
+      - "about us"
+      - "help center"
+      - "faq"
+      - "loading..."
+      - "please wait"
+      - "404 not found"
+      - "server error"
+      - "coming soon"
+      - "under construction"
+      - "href=\"//"
+      - "Click here"
 
-  # Format-specific quality checks.
-  format_quality:
-    html:
-      min_text_length_after_strip: 50
-      require_title: false
-    pdf:
-      min_pages: 1
-      require_extractable_text: true
-    docx:
-      min_paragraphs: 1
-    csv:
-      min_rows: 1
-      required_columns: []
+  # PII (Personally Identifiable Information) detection
+  pii:
+    # Detection toggles
+    detect_email: true
+    detect_phone: true
+    detect_address: true
+    detect_identifiers: true
+    detect_credentials: true
+
+    # Default policy for PII found
+    default_policy: "flag"
+    # Options: "flag", "mask", "quarantine", "reject", "none"
+
+    # Type-specific policies (override default)
+    type_policies:
+      email: "flag"
+      phone: "flag"
+      address: "flag"
+      ssn: "reject"       # SSNs are highly sensitive
+      credential: "reject" # Credentials should be rejected
+
+    # Thresholds for quarantine/reject
+    quarantine_threshold: 5   # PII items above this: quarantine
+    reject_threshold: 10      # PII items above this: reject
+    credential_threshold: 2   # Credential-like strings above this: reject
+
+    # Masking patterns
+    mask_email_local: true
+    mask_email_domain: false
+    mask_phone_pattern: "XXX-XXX-XXXX"
+    mask_address_pattern: "XXXX XXXXXX XXXXX"
+
+  # Entropy analysis thresholds
+  entropy:
+    # Character entropy (bits per character)
+    low_character_entropy_threshold: 2.0
+    high_character_entropy_threshold: 5.5
+
+    # Token entropy (bits per token)
+    low_token_entropy_threshold: 2.0
+    high_token_entropy_threshold: 10.0
+
+    # Minimum tokens for token entropy analysis
+    min_token_count: 10
+
+    # Short text handling
+    short_text_min_length: 50
+    short_text_high_entropy_threshold: 4.5
+
+    # Unique token ratio threshold
+    unique_token_ratio_threshold: 0.80
+
+  # Missing feature handling
+  missing_feature_policy: "penalty"
+  # Options:
+  # - "penalty": Apply penalty when feature is missing (default)
+  # - "ignore": Ignore missing features (treat as perfect)
+  # - "require_all": Require all features to be present
+  missing_feature_penalty: 0.1  # Penalty when a feature is missing
+
+  # Quality flagging
+  flags:
+    # Flags that automatically trigger review (even if score is high)
+    auto_review_flags:
+      - "pii_found"
+      - "spam_high_confidence"
+      - "encoding_damage"
+      - "low_language_confidence"
+
+    # Flags that automatically trigger rejection
+    auto_reject_flags:
+      - "pii_reject_threshold_reached"
+      - "too_short_for_classification"

@@ -1,78 +1,105 @@
 # Pipeline processing configuration.
-# These control how documents are normalized, validated, cleaned, and stored.
+# Controls how documents are processed through the Phase 3 pipeline.
 
 processing:
-  # Schema settings.
-  schema:
-    version: "1.0.0"
-    enforce_strict: true
-    allow_missing_optional: true
-    fields_required:
-      - "text"
-      - "source"
-      - "content"
-      - "statistics"
-      - "processing"
-      - "metadata"
-      - "schema_version"
-    fields_optional:
-      - "document_id"
-
-  # Text normalization pipeline.
-  text_normalization:
-    normalize_whitespace: true
-    normalize_unicode: true
-    remove_control_characters: true
-    strip_html_before_count: false
-    collapse_multiple_spaces: true
-    trim_edges: true
-    normalize_newlines: "unix"
-
-  # Metadata extraction rules.
-  metadata:
-    extract_from_content: true
-    extract_from_text_snippet: true
-    max_snippet_length: 2000
-    infer_language_from_content: true
-    infer_document_type: true
-    auto_detect_topics: false
-
-  # Cleaning pipeline steps.
-  cleaning:
-    enabled: true
-    steps:
-      - "deduplicate"
-      - "filter_quality"
-      - "detect_language"
-      - "normalize_text"
-    deduplicate_first: true
-    keep_invalid_for_review: false
-
-  # Statistics computation.
-  statistics:
-    compute_word_count: true
-    compute_character_count: true
-    compute_paragraph_count: true
-    word_split_pattern: "\\S+"
-    paragraph_split_pattern: "\\n\\s*\\n"
-
-  # Storage destinations.
-  storage:
-    raw_dir: "../data/raw"
-    processed_dir: "../data/processed"
-    raw_file_format: "jsonl"
-    processed_file_format: "jsonl"
-    compress_processed: false
-    naming_pattern: "documents_{timestamp}.jsonl"
-    timestamp_format: "%Y%m%d_%H%M%S"
-
-  # Pipeline version tracking.
+  # Pipeline version tracking
   pipeline_version:
     current: "1.0.0"
     record_in_document: true
     field_name: "processing.pipeline_version"
 
-  # Error handling.
+  # Text normalization settings
+  text_normalization:
+    # Unicode normalization
+    unicode:
+      form: "NFC"                # Unicode normalization form (NFC, NFD, NFKC, NFKD)
+      remove_control_characters: true
+      max_control_remove_ratio: 0.5  # Stop removing if too much would be removed
+
+    # Whitespace normalization
+    whitespace:
+      normalize: true
+      normalize_newlines: "unix"   # "unix", "windows", "legacy"
+      max_blank_lines: 1           # Collapse more than this many blank lines
+      trim_edges: true             # Remove leading/trailing whitespace and blank lines
+      keep_code_indent: true       # Preserve indentation in code blocks
+
+    # HTML cleaning (if applicable)
+    html_cleaning:
+      enabled: true
+      strip_script_style: true
+      strip_unwanted_tags:
+        - "script"
+        - "style"
+        - "noscript"
+        - "head"
+        - "meta"
+        - "link"
+        - "iframe"
+        - "object"
+        - "embed"
+        - "form"
+        - "input"
+        - "button"
+        - "select"
+        - "textarea"
+        - "nav"
+        - "footer"
+        - "header"
+      keep_structure_tags:
+        - "p"
+        - "div"
+        - "h1"
+        - "h2"
+        - "h3"
+        - "h4"
+        - "h5"
+        - "h6"
+        - "blockquote"
+        - "li"
+        - "td"
+        - "th"
+        - "tr"
+        - "br"
+      convert_br_to_newline: true
+      decode_entities: true
+
+  # Language detection settings
+  language_detection:
+    enabled: true
+    config_yaml: "config/language.yaml"
+
+  # Document classification settings
+  classification:
+    enabled: true
+    config_yaml: "config/classification.yaml"
+
+  # Quality assessment settings
+  quality_assessment:
+    enabled: true
+    config_yaml: "config/quality.yaml"
+    scorer_yaml: "config/quality.yaml"
+
+  # Processing pipeline steps (order matters)
+  pipeline_steps:
+    - "normalize_text"
+    - "detect_language"
+    - "classify_document"
+    - "extract_quality_features"
+    - "detect_repetition"
+    - "detect_spam"
+    - "detect_pii"
+    - "analyze_entropy"
+    - "compute_quality_score"
+    - "make_decision"
+
+  # Batch processing settings
+  batch:
+    batch_size: 100          # Documents per batch
+    stream_to_disk: true     # Stream results to disk instead of holding in memory
+    checkpoint_interval: 1000  # Save checkpoint every N documents
+
+  # Error handling
   errors:
     fail_on_invalid: false
     log_invalid_documents: true
@@ -80,3 +107,43 @@ processing:
     retry_on_transient: true
     retry_attempts: 3
     retry_delay_seconds: 2
+
+  # Output settings
+  output:
+    output_dir: "data/processed"
+    accepted_file: "accepted_documents.jsonl"
+    review_file: "review_documents.jsonl"
+    rejected_file: "rejected_documents.jsonl"
+
+    # Include/exclude fields in output
+    include_fields:
+      - "document_id"
+      - "text"
+      - "source"
+      - "content"
+      - "statistics"
+      - "processing"
+      - "metadata"
+      - "quality_score"
+      - "decision"
+
+    # Preserve original raw document
+    preserve_original: true
+    original_field_name: "_original"
+
+  # Reports
+  reports:
+    reports_dir: "data/reports"
+    generate_reports: true
+    reports:
+      - "quality_report.json"
+      - "language_report.json"
+      - "processing_report.json"
+
+  # Debug/tuning
+  debug:
+    verbose: false
+    log_each_step: false
+    log_quality_scores: false
+    log_language_detections: false
+    log_classifications: false
